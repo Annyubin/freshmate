@@ -19,6 +19,11 @@ export function plainChatText(value: string): string {
     .replace(/~~([^~\n]+)~~/g, "$1")
     .replace(/(?<!\w)\*([^*\n]+)\*(?!\w)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
+    .replace(/하시옵소서/g, "하시오")
+    .replace(/이옵니다/g, "이오")
+    .replace(/이옵고/g, "이고")
+    .replace(/이옵(?=[.!?\s]|$)/g, "이오")
+    .replace(/되오이다/g, "되오")
     .replace(/\\([\\`*{}\[\]()#+\-.!_>])/g, "$1")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

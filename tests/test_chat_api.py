@@ -44,9 +44,11 @@ def run_chat(question, scope="pilot"):
 def test_analysis_and_introduction_use_grounded_model_stream():
     for question, expected in [
         ("도사님 소개 좀 해주세요", "싱싱비책"),
-        ("이 상품의 예측 오차는?", '"wape":18.087'),
+        ("이 상품의 예측 오차는?", '"wapePercent":18.1'),
         ("95% 초기재고는 어떻게 계산해?", '"initialStock":227'),
         ("할인 정책별 이익을 설명해 줘", '"id":"CARROTS MINI PEELED"'),
+        ("이름이 뭔가용", "당신의 이름은 싱싱도사"),
+        ("결과에 대한 분석 부탁드립ㄴ디ㅏ", '"focus":"overview"'),
     ]:
         captured, events, responses = run_chat(question)
         assert not responses
@@ -85,7 +87,7 @@ def test_hosted_chat_uses_built_dashboard_snapshot():
         with patch("local_api.HOSTED", True), patch("local_api.STATIC_DIR", built):
             captured, events, responses = run_chat("이 상품의 예측 수요는?")
         assert not responses
-        assert '"qBase":42' in captured[0][0]["content"]
+        assert '"tomorrow":42' in captured[0][0]["content"]
         assert events[-1][0] == "done"
 
 

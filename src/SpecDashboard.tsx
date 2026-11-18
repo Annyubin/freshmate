@@ -109,7 +109,7 @@ export default function SpecDashboard({ onLogin }: { onLogin?: () => void }) {
   async function sendQuestion(text = question) {
     const content = text.trim(); if (!content || answering) return;
     const next: Message[] = [...messages, { role: "user", content }]; setMessages([...next, { role: "assistant", content: "" }]); setQuestion(""); setAnswering(true);
-    try { const response = await fetch("/api/chat/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: next, context: { item: page === "discounts" ? discountSelected : selected, discountItem: discountSelected, page, scope: page === "chat" ? chatScope : page === "upload" ? "upload" : "pilot" } }) }); const answer = await readChatStream(response, (partial) => setMessages([...next, { role: "assistant", content: partial }])); setMessages([...next, { role: "assistant", content: plainChatText(answer) }]); }
+    try { const response = await fetch("/api/chat/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: next, context: { item: page === "discounts" ? discountSelected : selected, discountItem: discountSelected, page, scope: page === "chat" ? chatScope : page === "upload" ? "upload" : "pilot" } }) }); const answer = await readChatStream(response, (partial) => setMessages([...next, { role: "assistant", content: plainChatText(partial) }])); setMessages([...next, { role: "assistant", content: plainChatText(answer) }]); }
     catch (error) { setMessages([...next, { role: "assistant", content: error instanceof Error ? error.message : "답변을 가져오지 못했소." }]); }
     finally { setAnswering(false); }
   }

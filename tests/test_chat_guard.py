@@ -26,5 +26,20 @@ def test_context_excludes_unneeded_history_and_prompt_is_grounded():
 
 def test_introduction_and_common_questions_are_analysis_scope():
     assert classify_question("도사님 소개 좀 해주세요") == "intro"
+    assert classify_question("이름이 뭔가용") == "intro"
+    assert classify_question("결과에 대한 분석 부탁드립ㄴ디ㅏ") == "analysis"
     assert classify_question("95% 초기재고는 어떻게 계산해?") == "analysis"
     assert classify_question("할인 정책별 이익을 설명해 줘") == "analysis"
+
+
+def test_forecast_context_keeps_only_readable_relevant_values():
+    facts = pilot_context({"id": "BANANAS", "qBase": 45.377,
+                           "qByH": [45.377, 42.095, 48.161],
+                           "quantiles": {"q95": [57.875, 56.451]},
+                           "wape": 18.087620017457084, "rmse": 12.394787270980375,
+                           "simulation": {"initialStock": 227}}, "수요예측 분석 부탁들여용")
+    assert facts["forecast"]["tomorrow"] == 45.4
+    assert facts["pastEvaluation"]["wapePercent"] == 18.1
+    assert "dailyForecast" not in facts["forecast"]
+    assert "inventoryPlan" not in facts
+    assert "과거 평가" in facts["pastEvaluation"]["meaning"]

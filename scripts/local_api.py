@@ -333,13 +333,15 @@ def upstage_error_message(status):
     }.get(status, f"Upstage 요청이 실패했소 (HTTP {status}).")
 
 
-def call_solar(messages, json_mode=False):
+def call_solar(messages, json_mode=False, max_tokens=None):
     load_env()
     os.environ.pop("SSLKEYLOGFILE", None)
     key = os.environ.get("UPSTAGE_API_KEY", "")
     if not key:
         raise RuntimeError("UPSTAGE_API_KEY is empty in .env")
     body = {"model": os.environ.get("UPSTAGE_MODEL") or "solar-mini4", "messages": messages, "stream": False}
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     request = Request("https://api.upstage.ai/v1/chat/completions",
@@ -362,7 +364,7 @@ def solar_stream_response(messages):
     if not key:
         raise RuntimeError("UPSTAGE_API_KEY is empty in .env")
     body = {"model": os.environ.get("UPSTAGE_MODEL") or "solar-mini4",
-            "messages": messages, "stream": True}
+            "messages": messages, "stream": True, "max_tokens": 180}
     request = Request("https://api.upstage.ai/v1/chat/completions",
                       data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
                       headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"}, method="POST")
@@ -726,7 +728,7 @@ class Handler(BaseHTTPRequestHandler):
                 upload = UPLOAD_STATE.get("result") if context.get("scope") == "upload" else None
                 if upload is None and item is None and kind != "intro":
                     return self.respond(422, {"error": "선택한 상품의 분석 결과를 찾지 못했소."})
-                facts = upload_context(upload) if upload is not None else pilot_context(item)
+                facts = upload_context(upload) if upload is not None else pilot_context(item, question)
                 facts["dataScope"] = "uploaded_result" if upload is not None else "historical_pilot"
                 if context.get("scope") == "upload" and upload is None:
                     facts["note"] = "업로드 결과가 아직 없어 기존 과거 사례 데이터를 사용한다. 답변 첫머리에 이 사실을 밝힌다."
@@ -742,7 +744,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(502, {"error": "Chat API must return an answer string"})
                     return answer_response(answer["answer"])
                 if not streaming:
-                    return answer_response(call_solar(messages))
+                    return answer_response(call_solar(messages, max_tokens=180))
                 with solar_stream_response(messages) as response:
                     self.start_chat_stream()
                     try:
