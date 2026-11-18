@@ -1,0 +1,134 @@
+"""Reviewable product-name aliases for the local shelf-life reference table.
+
+Exact SUB_COMMODITY matches still use the conservative minimum in shelf_life.py.
+Aliases only become active after a person approves a catalog entry. The LLM
+may propose a catalog name, but it cannot provide or alter a shelf-life value.
+"""
+
+import json
+import math
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+
+from shelf_life import SHEET, WORKBOOK, load_shelf_life, lookup
+
+
+DEFAULT_APPROVALS = Path(__file__).resolve().parents[1] / "data/shelf_life_approvals.json"
+SCOPES = {"demo", "upload"}
+
+
+def approval_path() -> Path:
+    configured = os.environ.get("FRESHMATE_SHELF_LIFE_APPROVALS")
+    return Path(configured).resolve() if configured else DEFAULT_APPROVALS
+
+
+def normalize(name: str) -> str:
+    return str(name).rsplit(" > ", 1)[-1].strip().casefold()
+
+
+def catalog(path: Path = WORKBOOK) -> dict[str, dict]:
+    table = pd.read_excel(path, sheet_name=SHEET,
+                          usecols=["DEPARTMENT", "COMMODITY", "SUB_COMMODITY", "중분류", "유통기한(일)"])
+    grouped: dict[str, dict] = {}
+    for index, row in table.iterrows():
+        name = str(row["SUB_COMMODITY"]).strip()
+        key = normalize(name)
+        if not key:
+            continue
+        raw = row["유통기한(일)"]
+        if pd.isna(raw):
+            continue
+        value = float(raw)
+        if not math.isfinite(value) or value < 1:
+            raise ValueError(f"유통기한 값이 올바르지 않습니다: {name}")
+        entry = grouped.setdefault(key, {"name": name, "rawDays": value, "rows": []})
+        entry["rawDays"] = min(entry["rawDays"], value)
+        entry["rows"].append({"excelRow": int(index) + 2,
+                              "department": str(row["DEPARTMENT"]).strip(),
+                              "commodity": str(row["COMMODITY"]).strip(),
+                              "subcommodity": name,
+                              "group": "" if pd.isna(row["중분류"]) else str(row["중분류"]).strip(),
+                              "rawDays": value})
+    return grouped
+
+
+def load_approvals(path: Path | None = None) -> dict:
+    target = path or approval_path()
+    if not target.exists():
+        return {"version": 1, "demo": {}, "upload": {}}
+    data = json.loads(target.read_text(encoding="utf-8"))
+    if data.get("version") != 1 or any(not isinstance(data.get(scope), dict) for scope in SCOPES):
+        raise ValueError("저장된 유통기한 승인 파일 형식이 올바르지 않습니다.")
+    return data
+
+
+def _write_approvals(data: dict, path: Path | None = None) -> None:
+    target = path or approval_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(target)
+
+
+def approve(scope: str, item: str, target_name: str, reference: dict[str, dict],
+            path: Path | None = None) -> dict:
+    if scope not in SCOPES or not normalize(item) or len(item) > 200:
+        raise ValueError("매핑 범위 또는 상품명이 올바르지 않습니다.")
+    candidate = reference.get(normalize(target_name))
+    if candidate is None:
+        raise ValueError("유통기한 표에 있는 품목만 승인할 수 있습니다.")
+    data = load_approvals(path)
+    record = {"item": item.strip(), "target": candidate["name"],
+              "confirmedRawDays": candidate["rawDays"],
+              "approvedAt": datetime.now(timezone.utc).isoformat()}
+    data[scope][normalize(item)] = record
+    _write_approvals(data, path)
+    return record
+
+
+def revoke(scope: str, item: str, path: Path | None = None) -> None:
+    if scope not in SCOPES or not normalize(item):
+        raise ValueError("매핑 범위 또는 상품명이 올바르지 않습니다.")
+    data = load_approvals(path)
+    data[scope].pop(normalize(item), None)
+    _write_approvals(data, path)
+
+
+def resolve(item: str, scope: str, reference: dict[str, dict] | None = None,
+            approvals: dict | None = None,
+            shelf_map: dict[str, tuple[float | None, int | None]] | None = None) -> tuple[float | None, int | None, str]:
+    """Return raw days, whole days and audited source; never infer an alias."""
+    if scope not in SCOPES:
+        raise ValueError("Unknown shelf-life scope")
+    shelf_map = shelf_map if shelf_map is not None else load_shelf_life()
+    raw, whole = lookup(item, shelf_map)
+    if whole is not None:
+        return raw, whole, "category_shelf_life_v4.xlsx:SUB_COMMODITY 최소 유통기한(일)"
+    approvals = approvals if approvals is not None else load_approvals()
+    record = approvals[scope].get(normalize(item))
+    if not record:
+        return None, None, "missing"
+    reference = reference if reference is not None else catalog()
+    candidate = reference.get(normalize(record.get("target", "")))
+    if candidate is None or candidate["rawDays"] != record.get("confirmedRawDays"):
+        return None, None, "approved_mapping_needs_review"
+    raw = float(candidate["rawDays"])
+    return raw, math.floor(raw), f"approved_alias:{candidate['name']}"
+
+
+def review_items(items: list[str], scope: str, reference: dict[str, dict] | None = None,
+                 approvals: dict | None = None) -> list[dict]:
+    reference = reference if reference is not None else catalog()
+    approvals = approvals if approvals is not None else load_approvals()
+    shelf_map = load_shelf_life()
+    result = []
+    for item in sorted(set(items)):
+        raw, whole, source = resolve(item, scope, reference, approvals, shelf_map)
+        status = "exact" if source.startswith("category_") else "approved" if source.startswith("approved_alias:") else "missing"
+        result.append({"item": item, "status": status, "rawDays": raw,
+                       "wholeDays": whole, "source": source,
+                       "target": source.split(":", 1)[1] if status == "approved" else None})
+    return result

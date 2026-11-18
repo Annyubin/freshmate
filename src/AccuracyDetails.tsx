@@ -1,0 +1,9 @@
+import type { Item } from "./SpecDashboard";
+import HistoricalEvaluation from "./HistoricalEvaluation";
+
+const number = (value?: number, digits = 1) => value === undefined || !Number.isFinite(value) ? "—" : new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
+
+export default function AccuracyDetails({ items, selected, onSelect }: { items: Item[]; selected: string; onSelect: (id: string) => void }) {
+  const item = items.find((entry) => entry.id === selected) || items[0];
+  return <><section className="spec-card spec-accuracy-table"><h2>품목별 과거 예측 평가</h2><div className="spec-accuracy-table__scroll"><table><thead><tr><th>품목</th><th>하루 평균 실제</th><th>WAPE</th><th>RMSE</th><th>다음 날 예측</th></tr></thead><tbody>{items.map((entry) => <tr key={entry.id} className={entry.id === item?.id ? "selected" : ""} onClick={() => onSelect(entry.id)}><td>{entry.id}</td><td>{number(entry.actualMean)}개</td><td>{number(entry.wape)}%</td><td>{number(entry.rmse, 2)}개</td><td>{number(entry.qBase)}개</td></tr>)}</tbody></table></div><p className="spec-fineprint">WAPE와 RMSE는 과거 140일의 예측과 실제 판매를 비교한 값입니다. 행을 선택하면 아래 그래프가 바뀝니다.</p></section><HistoricalEvaluation item={item} /></>;
+}

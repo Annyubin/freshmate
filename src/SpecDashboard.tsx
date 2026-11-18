@@ -1,0 +1,126 @@
+import { useEffect, useState } from "react";
+import OrdersPage from "./OrdersPage";
+import DiscountsPage from "./DiscountsPage";
+import ProductDetail from "./ProductDetail";
+import UploadAnalysis from "./UploadAnalysis";
+import PilotPipelineTools from "./PilotPipelineTools";
+import SnapshotImport from "./SnapshotImport";
+import ChatPage from "./ChatPage";
+import FloatingChat from "./FloatingChat";
+import SingsingCharacter from "./SingsingCharacter";
+import ProductIcon, { productEmoji } from "./ProductIcon";
+import { plainChatText } from "./chatText";
+import { readChatStream } from "./chatStream";
+
+type Daily = { day: number; date: string; forecast: number; actual: number };
+export type Policy = { elasticity: number; name: string; profit: number; profitOnCost?: number; waste: number; stockout: number; discount: number };
+export type DynamicDiscount = { q_base: number; q_by_day: number[]; current_inventory: number; remaining_shelf_life: number; final_beta: number | null; beta_source: string; recommended_discount_rate: number | null; recommended_discount_percent: number | null; expected_value: number | null; gain_vs_no_discount: number | null; value_by_discount: Record<string, number>; stockout_risk_percent: number | null; status: string; message: string };
+export type Item = { id: string; qBase: number; qByH?: number[]; quantiles?: { q50: number[]; q90: number[]; q95: number[] } | null; future?: { date: string; actual: number; holidayWindow: string }[] | null; decisionDate?: string; actualMean: number; sigma: number; wape: number; rmse: number; daily: Daily[]; policies: Policy[]; dynamicDiscount?: DynamicDiscount | null; discountEligible?: boolean; shelfLives?: number[]; simulation?: { initialStock: number; shelfLifeDays: number; shelfLifeSource: "catalog" | "initial_stock_rule_assumption"; inventorySources: string[]; safetyStock: number; expectedDemand: number; baseInventoryPath: number[] | null; discountInventoryPath: number[] | null; discountedSales?: number | null; costRate: number } | null };
+type DashboardData = { source: string; scope: string; items: Item[] };
+type Page = "home" | "orders" | "discounts" | "product" | "accuracy" | "upload" | "chat";
+type Message = { role: "user" | "assistant"; content: string };
+
+const nav: [Page, string][] = [["home", "홈"], ["orders", "발주 상세"], ["discounts", "할인 상세"], ["product", "상품 상세"], ["accuracy", "예측 정확도"], ["upload", "내 데이터로 예측하기"]];
+const number = (value?: number | null, digits = 0) => value == null || !Number.isFinite(value) ? "—" : new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
+const dateLabel = (date?: string) => date ? date.slice(5).replace("-", ".") : "—";
+
+function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) { return <section className={`spec-card ${className}`}>{children}</section>; }
+function Heading({ title, action }: { title: string; action?: React.ReactNode }) { return <div className="spec-section-heading"><h2>{title}</h2>{action}</div>; }
+
+function HomeOrderChart({ item }: { item?: Item }) {
+  const plan = item?.simulation;
+  const base = plan?.baseInventoryPath?.slice(0, 8) || [];
+  if (!plan || !base.length) return <p className="spec-muted">초기재고 계획을 불러오는 중입니다.</p>;
+  const receiptDay = Math.min(2, base.length - 1);
+  const receipt = Math.max(0, plan.initialStock - base[receiptDay]);
+  const replenished = base.map((value, index) => index >= receiptDay ? Math.min(plan.initialStock, value + receipt) : value);
+  const x = (index: number) => 45 + index * 590 / Math.max(1, base.length - 1);
+  const y = (value: number) => 180 - value / Math.max(1, plan.initialStock) * 135;
+  const points = (values: number[]) => values.map((value, index) => `${x(index)},${y(value)}`).join(" ");
+  return <div className="spec-inventory-flow"><svg viewBox="0 0 680 220" role="img" aria-label="95% 초기재고 계획과 2일 후 보충 입고 예시">
+    {[45, 90, 135, 180].map((value) => <line key={value} x1="45" x2="635" y1={value} y2={value} stroke="#e6ece7" />)}
+    <line x1="45" x2="635" y1={y(plan.safetyStock)} y2={y(plan.safetyStock)} stroke="#61796b" strokeDasharray="5 5" />
+    <polyline points={points(base)} fill="none" stroke="#d26843" strokeWidth="2.5" strokeDasharray="4 4" />
+    <polyline points={points(replenished)} fill="none" stroke="#177455" strokeWidth="3" />
+    <circle cx={x(receiptDay)} cy={y(replenished[receiptDay])} r="4" fill="#177455" />
+    <text x={x(receiptDay)} y={y(replenished[receiptDay]) - 9} textAnchor="middle" fill="#177455" fontSize="10">모의 입고</text>
+    {base.map((_, index) => <text key={index} x={x(index)} y="207" textAnchor="middle" fill="#718577" fontSize="10">{index ? `${index}일 뒤` : "기준일"}</text>)}
+  </svg><div className="spec-inventory-flow__legend"><span><i className="spec-key spec-key--green" />모의 입고 후 재고</span><span><i className="spec-key spec-key--orange" />입고 없는 경우</span><span>┄ 권장 안전재고선 {number(plan.safetyStock, 1)}개</span></div><p>실제 입고 정보가 없어 2일 후 계획 재고까지 보충하는 예시입니다.</p></div>;
+}
+
+function AccuracyChart({ item }: { item?: Item }) {
+  const past = item?.daily.filter((row) => !item.decisionDate || row.date <= item.decisionDate).slice(-7) || [];
+  const future = item?.qByH || [];
+  const q90 = item?.quantiles?.q90 || [];
+  const q95 = item?.quantiles?.q95 || [];
+  const values = [...past.flatMap((row) => [row.forecast, row.actual]), ...future, ...q95];
+  const max = Math.max(1, ...values) * 1.12;
+  const x = (index: number) => 45 + index * 45;
+  const y = (value: number) => 185 - value / max * 140;
+  const line = (values: number[], offset = 0) => values.map((value, index) => `${x(index + offset)},${y(value)}`).join(" ");
+  const band = q90.length === future.length && q95.length === future.length ? `${line(q95, 7)} ${[...q90].reverse().map((value, index) => `${x(13 - index)},${y(value)}`).join(" ")}` : "";
+  return <svg viewBox="0 0 680 220" role="img" aria-label="지난 7일 예측과 실제 판매, 앞으로 7일 예측 구간">
+    {[45, 115, 185].map((value) => <line key={value} x1="38" x2="640" y1={value} y2={value} stroke="#e5ebe6" />)}
+    {band && <polygon points={band} fill="#cde8d9" />}
+    <polyline points={line(past.map((row) => row.forecast))} fill="none" stroke="#177455" strokeWidth="3" />
+    <polyline points={line(past.map((row) => row.actual))} fill="none" stroke="#d46d2e" strokeWidth="2" />
+    <polyline points={line(future, 7)} fill="none" stroke="#177455" strokeWidth="3" />
+    <line x1={x(6.5)} x2={x(6.5)} y1="27" y2="190" stroke="#17251f" strokeWidth="2" />
+    <text x={x(6.5)} y="21" textAnchor="middle" fill="#17251f" fontSize="11">기준일 {dateLabel(item?.decisionDate)}</text>
+  </svg>;
+}
+
+export default function SpecDashboard({ onLogin }: { onLogin?: () => void }) {
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [page, setPage] = useState<Page>("home");
+  const [selected, setSelected] = useState("BANANAS");
+  const [discountSelected, setDiscountSelected] = useState("CARROTS MINI PEELED");
+  const [notice, setNotice] = useState("");
+  const [messages, setMessages] = useState<Message[]>([{ role: "assistant", content: "어서 오시오. 나는 싱싱도사요. 화면의 예측과 할인 결과가 궁금하면 물어보시오." }]);
+  const [question, setQuestion] = useState("");
+  const [answering, setAnswering] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatScope, setChatScope] = useState<"pilot" | "upload">("pilot");
+  async function refreshDashboard() {
+    const response = await fetch(`/data/forecast-dashboard.json?time=${Date.now()}`);
+    if (!response.ok) throw new Error("분석 결과를 불러오지 못했어요.");
+    const value: DashboardData = await response.json();
+    if (!Array.isArray(value.items)) throw new Error("분석 결과 형식이 올바르지 않아요.");
+    setData(value);
+    return value;
+  }
+  useEffect(() => { void refreshDashboard().then((value) => { setSelected(value.items[0]?.id || "BANANAS"); setDiscountSelected(value.items.find((entry) => entry.dynamicDiscount)?.id || ""); }).catch((error: Error) => setNotice(error.message)); }, []);
+  useEffect(() => { void fetch("/api/version").then(async (response) => { const version = response.ok ? await response.json() : null; if (version?.chatPersona !== "singsing" || version?.chatVersion !== 3 || version?.pipelineVersion !== 3) setNotice("분석 서버가 이전 버전입니다. npm run dev를 종료하고 다시 실행해 주세요."); }).catch(() => setNotice("분석 서버 연결을 확인해 주세요. npm run dev를 실행해야 챗봇이 동작합니다.")); }, []);
+  const items = data?.items || [];
+  const item = items.find((entry) => entry.id === selected) || items[0];
+  const discountItem = items.find((entry) => entry.id === discountSelected && entry.dynamicDiscount) || items.find((entry) => entry.dynamicDiscount);
+  const policy = discountItem?.dynamicDiscount;
+  const nextDate = item?.decisionDate || items[0]?.decisionDate;
+  const futureHoliday = item?.future?.find((day) => day.holidayWindow);
+  const nextBalance = item?.simulation?.baseInventoryPath?.[1];
+  function go(next: Page) { setPage(next); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  async function sendQuestion(text = question) {
+    const content = text.trim(); if (!content || answering) return;
+    const next: Message[] = [...messages, { role: "user", content }]; setMessages([...next, { role: "assistant", content: "" }]); setQuestion(""); setAnswering(true);
+    try { const response = await fetch("/api/chat/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: next, context: { item: page === "discounts" ? discountSelected : selected, discountItem: discountSelected, page, scope: page === "chat" ? chatScope : page === "upload" ? "upload" : "pilot" } }) }); const answer = await readChatStream(response, (partial) => setMessages([...next, { role: "assistant", content: partial }])); setMessages([...next, { role: "assistant", content: plainChatText(answer) }]); }
+    catch (error) { setMessages([...next, { role: "assistant", content: error instanceof Error ? error.message : "답변을 가져오지 못했소." }]); }
+    finally { setAnswering(false); }
+  }
+
+  return <div className="spec-app"><header className="spec-top"><div className="spec-top__brand"><button className="spec-brand-logo" onClick={() => go("home")} aria-label="싱싱비책 홈으로"><span className="spec-brand-logo__crop"><img src="/logo.png" alt="싱싱비책" /></span></button><span className="spec-date">dunnhumby 데모 · 결정일 {dateLabel(nextDate)}</span></div><nav aria-label="주 메뉴">{nav.filter(([key]) => key !== "upload").map(([key, title]) => <button key={key} className={page === key ? "active" : ""} onClick={() => go(key)}>{title}</button>)}<button onClick={onLogin}>내 매장 로그인</button></nav></header>
+    <main className="spec-main">
+      {page === "home" && <>
+        <section className="spec-hero"><div><span>FRESH INSIGHTS · HISTORICAL PILOT</span><h1>안녕하세요, 사장님!<br /><em>오늘도 똑똑하게 준비해요.</em></h1><p>싱싱도사와 함께 수요예측부터 발주·할인 결과까지 살펴보세요.</p></div><SingsingCharacter variant="main" className="spec-hero-character" /></section>
+        <Card><Heading title="오늘의 발주 추천" action={<button className="spec-link" onClick={() => go("orders")}>전체 보기 →</button>} /><div className="spec-tiles">{items.map((entry) => <button key={entry.id} className={`spec-tile ${entry.id === selected ? "selected" : ""}`} onClick={() => setSelected(entry.id)}><span className="spec-tile-icon">{productEmoji(entry.id)}</span><strong>{entry.id}</strong><small>권장 발주 기준 <b>{number(entry.simulation?.initialStock)}개</b></small></button>)}</div></Card>
+        <Card><Heading title="β 기반 할인 계산" action={<button className="spec-link" onClick={() => go("discounts")}>전체 보기 →</button>} /><div className="spec-tiles">{items.map((entry) => { const result = entry.dynamicDiscount; return <button key={entry.id} className={`spec-tile ${entry.id === discountSelected ? "selected" : ""}`} onClick={() => { setDiscountSelected(entry.id); setSelected(entry.id); }}><span className="spec-tile-icon">{productEmoji(entry.id)}</span><strong>{entry.id}</strong><small>{result?.status === "ok" ? <><b>{number(result.recommended_discount_percent, 0)}%</b> 계산 할인 · β {number(result.final_beta, 2)}</> : result?.message || "β 결과 없음"}</small></button>; })}</div></Card>
+        <div className="spec-home-bottom"><Card><span className="spec-eyebrow">선택한 상품 · {item?.id}</span><Heading title="앞으로 7일 재고 흐름" /><HomeOrderChart item={item} /></Card><Card className="spec-decision"><Heading title="발주 결정" /><div className="spec-badges"><span className="spec-badge spec-badge--blue">{item && item.qBase > item.actualMean ? "판매 증가 예상" : "95% 안전재고"}</span></div><small className="spec-decision-label">권장 초기재고 수준</small><strong className="spec-big">{number(item?.simulation?.initialStock)}<small>개</small></strong><div className="spec-soft-box"><small>내일 예상 재고량</small><strong>{number(nextBalance, 1)}개</strong></div><p>실제 발주량은 보유 재고와 입고 예정량을 입력해 계산합니다.</p><button className="spec-solid" onClick={() => go("orders")}>발주 상세에서 보기</button></Card></div>
+        <div className="spec-home-bottom spec-home-bottom--discount"><Card><span className="spec-eyebrow">선택한 상품 · {discountItem?.id || "할인 결과 없음"}</span><Heading title="할인 반응계수와 기본 수요" /><div className="spec-product-metrics"><div><small>적용된 최종 β</small><strong>{number(policy?.final_beta, 3)}</strong><p>{policy?.beta_source || "β 미산출"}</p></div><div><small>할인 없는 다음 날 수요</small><strong>{number(policy?.q_base, 1)}개</strong><p>미래 실제 판매는 사용하지 않음</p></div></div><p>현재 재고는 실제 보유량이 아니라 95% 초기재고 계획을 넣은 모의 시나리오입니다.</p></Card><Card className="spec-decision"><Heading title="SDP 할인 결과" /><div className="spec-badges"><span className="spec-badge spec-badge--orange">남은 유통기한 {number(policy?.remaining_shelf_life)}일</span><span className="spec-badge spec-badge--gray">{policy?.status === "ok" ? "β 추정 완료" : "β 추정 불가"}</span></div><small className="spec-decision-label">계산 할인율</small><strong className="spec-big">{number(policy?.recommended_discount_percent)}<small>%</small></strong><p>정가 유지 대비 기대 이익 차이 {number(policy?.gain_vs_no_discount, 2)} · 모의 품절 위험 {number(policy?.stockout_risk_percent, 1)}%</p><div className="spec-soft-box"><small>할인 후 기대 이익 · 정규화</small><strong>{number(policy?.expected_value, 2)}</strong></div><button className="spec-solid" onClick={() => go("discounts")}>할인 상세에서 보기</button></Card></div>
+      </>}
+      {page === "orders" && <OrdersPage items={items} selected={selected} onSelect={setSelected} onProduct={() => go("product")} />}
+      {page === "discounts" && <DiscountsPage items={items} selected={discountSelected} onSelect={setDiscountSelected} onProduct={(id) => { setSelected(id); go("product"); }} />}
+      {page === "product" && <ProductDetail items={items} selected={selected} onSelect={setSelected} />}
+      {page === "accuracy" && <><div className="spec-page-title"><small>{dateLabel(nextDate)}</small><h1>예측 정확도</h1></div><div className="spec-conclusion"><small>오늘 기준 한 줄 결론</small><strong>{futureHoliday ? `${dateLabel(futureHoliday.date)} ${futureHoliday.holidayWindow} 주간에는 예측 범위를 함께 확인해 준비하세요.` : item && item.wape > 25 ? "이번 주는 예측 오차를 고려해 준비량을 조절하세요." : "이번 주 예측은 평소처럼 발주에 참고해도 돼요."}</strong></div><h2 className="spec-subheading">전반적인 정확도</h2><div className="spec-accuracy-metrics"><Card><small>예측 오차 · 선택 상품</small><strong>WAPE {number(item?.wape, 1)}%</strong><p>과거 실제 판매와 예측을 비교한 값</p></Card><Card><small>예측을 함께 살펴본 기간</small><strong>{item?.daily.length || 0}일 중 최근 7일</strong><p>상품별 RMSE {number(item?.rmse, 1)}개</p></Card></div><Card className="spec-accuracy-chart"><h2>예측과 실제 판매 · 2주</h2><p><ProductIcon name={item?.id} />매장 전체가 아닌 선택 상품 · 지난 7일은 실제 비교, 앞으로 7일은 예측과 준비 범위 <select value={item?.id || ""} onChange={(event) => setSelected(event.target.value)}>{items.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}</select></p><AccuracyChart item={item} /><div className="spec-accuracy-bottom"><span>지난 7일</span><span>앞으로 7일</span></div><div className="spec-chart-legend"><span>━ 예측</span><span>━ 실제 판매</span><span>■ q90–q95 참고 범위</span></div></Card><Card className="spec-caution"><h3>조심할 날</h3><p>{futureHoliday ? `${dateLabel(futureHoliday.date)} ${futureHoliday.holidayWindow} 주의 표시가 있습니다.` : "이번 주에는 공휴일 주의 표시가 없어요."}</p></Card></>}
+      {page === "upload" && <><div className="spec-page-title"><h1>내 데이터로 예측하기</h1><p>판매 데이터를 업로드해 분석 결과를 확인하세요.</p></div><UploadAnalysis /><details className="spec-card spec-utilities"><summary>기존 분석 도구와 결과 가져오기</summary><PilotPipelineTools onUpdated={async () => { await refreshDashboard(); }} /><SnapshotImport onImport={(value) => { setData(value); setSelected(value.items[0]?.id || "BANANAS"); setDiscountSelected(value.items.find((entry) => entry.dynamicDiscount)?.id || ""); go("home"); setNotice("JSON 스냅샷을 임시로 표시합니다."); }} /></details><button className="spec-chat-inline" onClick={() => { setChatScope("upload"); go("chat"); }}>싱싱도사에게 분석 결과 물어보기 →</button></>}
+      {page === "chat" && <><button className="spec-chat-back" onClick={() => go("home")}>← 홈으로</button><ChatPage messages={messages} question={question} answering={answering} onQuestion={setQuestion} onSend={() => void sendQuestion()} onPrompt={(prompt) => void sendQuestion(prompt)} selected={selected} discountSelected={discountSelected} scope={chatScope} /></>}
+    </main>{!chatOpen && page !== "chat" && <button className="spec-chat-launch" onClick={() => { setChatScope(page === "upload" ? "upload" : "pilot"); setChatOpen(true); }} aria-label="싱싱도사에게 물어보기"><SingsingCharacter variant="main" /><span>싱싱도사에게 물어보세요</span></button>}{chatOpen && <FloatingChat messages={messages} question={question} answering={answering} onQuestionChange={setQuestion} onSend={() => void sendQuestion()} onClose={() => setChatOpen(false)} onOpenFull={() => { setChatScope(page === "upload" ? "upload" : "pilot"); setChatOpen(false); go("chat"); }} />}{notice && <div className="spec-toast" role="status">{notice}<button onClick={() => setNotice("")}>×</button></div>}</div>;
+}

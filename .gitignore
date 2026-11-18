@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+data/uploads/
+data/runs/
+.env
+release/

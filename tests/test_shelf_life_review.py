@@ -1,0 +1,61 @@
+"""Regression checks for reviewed shelf-life aliases."""
+
+import copy
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
+
+from shelf_life import load_shelf_life
+from shelf_life_review import approve, catalog, load_approvals, resolve, revoke
+from scm_discount_bridge import build_bridge
+
+
+class ShelfLifeReviewTests(unittest.TestCase):
+    def test_approval_applies_only_in_its_scope_and_can_be_revoked(self):
+        reference = catalog()
+        shelf_map = load_shelf_life()
+        candidate = reference["tropical fruit - other"]
+        self.assertEqual(candidate["rawDays"], 3.0)
+        self.assertTrue(any(row["group"] == "바나나·열대과일" for row in candidate["rows"]))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "approvals.json"
+            self.assertEqual(resolve("BANANAS", "demo", reference, load_approvals(path), shelf_map)[1], None)
+            approve("demo", "BANANAS", candidate["name"], reference, path)
+            saved = load_approvals(path)
+            self.assertEqual(resolve("BANANAS", "demo", reference, saved, shelf_map),
+                             (3.0, 3, "approved_alias:TROPICAL FRUIT - OTHER"))
+            self.assertEqual(resolve("BANANAS", "upload", reference, saved, shelf_map)[1], None)
+            changed = copy.deepcopy(reference)
+            changed["tropical fruit - other"]["rawDays"] = 4.0
+            self.assertEqual(resolve("BANANAS", "demo", changed, saved, shelf_map)[2],
+                             "approved_mapping_needs_review")
+            revoke("demo", "BANANAS", path)
+            self.assertEqual(resolve("BANANAS", "demo", reference, load_approvals(path), shelf_map)[1], None)
+
+    def test_unknown_catalog_value_cannot_be_approved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                approve("demo", "BANANAS", "imaginary product", catalog(), Path(directory) / "approvals.json")
+
+    def test_approved_alias_enters_real_discount_parameters(self):
+        root = Path(__file__).resolve().parents[1] / "model"
+        with tempfile.TemporaryDirectory() as directory:
+            approvals = Path(directory) / "approvals.json"
+            approve("demo", "BANANAS", "TROPICAL FRUIT - OTHER", catalog(), approvals)
+            with patch.dict(os.environ, {"FRESHMATE_SHELF_LIFE_APPROVALS": str(approvals)}):
+                _, params, _ = build_bridge(
+                    root / "SCM_Project/forecast_share/forecast.csv",
+                    root / "SCM_Project/forecast_share/series_info.csv",
+                    root / "SCM_Project/data/category_shelf_life_v4.xlsx")
+            banana = params.loc[params.item.eq("BANANAS")].iloc[0]
+            self.assertEqual((banana.shelf_life_days_raw, banana.shelf_life_days), (3.0, 3))
+            self.assertEqual(banana.shelf_life_source, "approved_alias:TROPICAL FRUIT - OTHER")
+
+
+if __name__ == "__main__":
+    unittest.main()

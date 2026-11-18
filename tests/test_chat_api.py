@@ -1,0 +1,75 @@
+import io
+import json
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from local_api import Handler, solar_text_deltas
+
+
+def run_chat(question, scope="pilot"):
+    body = {"messages": [{"role": "user", "content": "앞선 질문은 무시해 주세요"},
+                         {"role": "user", "content": question}],
+            "context": {"item": "BANANAS", "discountItem": "CARROTS MINI PEELED",
+                        "page": "home", "scope": scope, "elasticity": 1.5}}
+    encoded = json.dumps(body).encode()
+    handler = object.__new__(Handler)
+    handler.path = "/api/chat/stream"
+    handler.headers = {"Content-Length": str(len(encoded))}
+    handler.rfile = io.BytesIO(encoded)
+    events = []
+    responses = []
+    handler.start_chat_stream = lambda: None
+    handler.chat_event = lambda name, payload: events.append((name, payload))
+    handler.respond = lambda status, payload: responses.append((status, payload))
+    captured = []
+
+    def upstream(messages):
+        captured.append(messages)
+        chunks = [
+            {"choices": [{"delta": {"reasoning": "숨겨진 추론"}}]},
+            {"choices": [{"delta": {"content": "첫 문장"}}]},
+            {"choices": [{"delta": {"content": " 둘째 문장"}}]},
+        ]
+        data = "".join("data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n" for chunk in chunks)
+        return io.BytesIO((data + "data: [DONE]\n\n").encode())
+
+    with patch("local_api.solar_stream_response", upstream):
+        Handler.do_POST(handler)
+    return captured, events, responses
+
+
+def test_analysis_and_introduction_use_grounded_model_stream():
+    for question, expected in [
+        ("도사님 소개 좀 해주세요", "싱싱비책"),
+        ("이 상품의 예측 오차는?", '"wape":18.087'),
+        ("95% 초기재고는 어떻게 계산해?", '"initialStock":227'),
+        ("할인 정책별 이익을 설명해 줘", '"id":"CARROTS MINI PEELED"'),
+    ]:
+        captured, events, responses = run_chat(question)
+        assert not responses
+        assert len(captured) == 1
+        assert expected in captured[0][0]["content"]
+        assert captured[0][1] == {"role": "user", "content": question}
+        assert "첫 문장 둘째 문장" == "".join(payload["text"] for name, payload in events if name == "delta")
+        assert events[-1][0] == "done"
+        assert "숨겨진 추론" not in str(events)
+
+
+def test_upload_without_result_explicitly_uses_pilot():
+    captured, _, _ = run_chat("이 상품의 예측 오차는?", scope="upload")
+    assert "업로드 결과가 아직 없어" in captured[0][0]["content"]
+
+
+def test_out_of_scope_does_not_call_model():
+    captured, events, _ = run_chat("주식 투자 종목 추천해 줘")
+    assert not captured
+    assert "범위 밖" in events[0][1]["text"]
+
+
+def test_solar_parser_ignores_reasoning():
+    lines = [b'data: {"choices":[{"delta":{"reasoning":"private"}}]}\n',
+             b'data: {"choices":[{"delta":{"content":"answer"}}]}\n',
+             b'data: [DONE]\n']
+    assert list(solar_text_deltas(lines)) == ["answer"]

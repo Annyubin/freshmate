@@ -1,0 +1,18 @@
+import type { Item } from "./SpecDashboard";
+import ProductIcon from "./ProductIcon";
+
+const number = (value?: number | null, digits = 1) => value == null || !Number.isFinite(value)
+  ? "—" : new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
+const betaSource = (source?: string) => ({ sub_direct: "Sub β 직접 사용", empirical_bayes: "Empirical-Bayes 부분 풀링", commodity: "Commodity β 사용", unavailable: "β 추정 불가" }[source || ""] || "β 미산출");
+
+export default function DiscountsPage({ items, selected, onSelect, onProduct }: {
+  items: Item[]; selected: string; onSelect: (id: string) => void; onProduct: (id: string) => void;
+}) {
+  const item = items.find((entry) => entry.id === selected) || items[0];
+  const result = item?.dynamicDiscount;
+  const values = result?.value_by_discount || {};
+  const rows = Object.entries(values).sort((a, b) => Number(a[0].replace("%", "")) - Number(b[0].replace("%", "")));
+  return <><div className="spec-page-title"><small>{item?.decisionDate} · dunnhumby 과거 사례</small><h1>할인 상세</h1><p>과거 할인 이력에서 추정한 β와 미래 기본 수요로 SDP 할인율을 계산했습니다.</p></div>
+    <div className="spec-detail-layout"><div><section className="spec-card spec-table-card"><div className="spec-table-head spec-discount-columns"><span>상품</span><span>모의 재고</span><span>기본 수요</span><span>적용 β</span><span>계산 할인율</span></div>{items.map((entry) => { const row = entry.dynamicDiscount; return <button key={entry.id} className={`spec-table-row spec-discount-columns ${entry.id === item?.id ? "selected" : ""}`} onClick={() => onSelect(entry.id)}><span><strong><ProductIcon name={entry.id} />{entry.id}</strong><small>{betaSource(row?.beta_source)}</small></span><span>{number(row?.current_inventory, 0)}개</span><span>{number(row?.q_base)}개/일</span><span>{number(row?.final_beta, 3)}</span><span><b>{row?.status === "ok" ? `${number(row.recommended_discount_percent, 0)}%` : row?.status === "out_of_stock" ? "0%" : "추천 없음"}</b><small>{row?.status === "ok" ? `모의 품절 위험 ${number(row.stockout_risk_percent)}%` : row?.message || "분석 결과 없음"}</small></span></button>; })}</section><section className="spec-card spec-hold-card"><h3>계산 범위</h3><p>현재 재고는 실측 보유량이 아니라 95% 초기재고 계획을 넣은 사례 시나리오입니다. 정가 1과 원가율 60%도 모의 가정입니다. 할인율별 이익은 원화가 아닌 정규화 값입니다.</p><p>β 추정에는 예측 기준일 이전 거래만 사용했습니다. 원본 거래에 판매 0일의 게시 할인율이 없으면 계수에 편향이 있을 수 있습니다.</p></section></div>
+      <section className="spec-card spec-side-detail spec-discount-detail"><small>선택한 상품</small><h2><ProductIcon name={item?.id} />{item?.id || "—"}</h2><div className="spec-badges"><span className="spec-badge spec-badge--orange">남은 유통기한 {number(result?.remaining_shelf_life, 0)}일</span><span className="spec-badge spec-badge--gray">모의 재고 {number(result?.current_inventory, 0)}개</span></div><p>최종 β {number(result?.final_beta, 3)} · {betaSource(result?.beta_source)}</p><p>할인 없는 다음 날 기본 수요 q_base {number(result?.q_base)}개</p><hr /><h3>할인율별 기대 이익</h3>{rows.length ? <div className="spec-discount-policy-list">{rows.map(([discount, value]) => <div className={`spec-policy-row ${Number(discount.replace("%", "")) === result?.recommended_discount_percent ? "best" : ""}`} key={discount}><div><small>할인율</small><strong>{discount}</strong></div><div><small>기대 이익 · 정규화</small><strong>{number(value, 2)}</strong></div></div>)}</div> : <p>{result?.message || "계산 결과가 없습니다."}</p>}<p>정가 유지 대비 기대 이익 차이 {number(result?.gain_vs_no_discount, 2)} · 모의 품절 위험 {number(result?.stockout_risk_percent)}%</p><p className="spec-fineprint">{result?.message}</p><button className="spec-outline" onClick={() => item && onProduct(item.id)}>상품 상세 보기</button></section></div></>;
+}

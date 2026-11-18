@@ -1,0 +1,24 @@
+import { useState } from "react";
+import type { Item } from "./SpecDashboard";
+import OrderPlanner from "./OrderPlanner";
+import ProductIcon from "./ProductIcon";
+
+const number = (value?: number) => value === undefined ? "—" : new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 }).format(value);
+type Filter = "전체" | "95% 계획" | "판매 증가 예상" | "폐기 예상" | "품절 예상";
+const filters: Filter[] = ["전체", "95% 계획", "판매 증가 예상", "폐기 예상", "품절 예상"];
+
+function matches(item: Item, filter: Filter) {
+  const path = item.simulation?.baseInventoryPath;
+  if (filter === "전체" || filter === "95% 계획") return Boolean(item.simulation);
+  if (filter === "판매 증가 예상") return item.qBase > item.actualMean;
+  if (filter === "폐기 예상") return Boolean(path && path[path.length - 1] > 0.5);
+  if (filter === "품절 예상") return Boolean(path && path.length > 1 && path[path.length - 1] <= 0.5);
+  return true;
+}
+
+export default function OrdersPage({ items, selected, onSelect, onProduct }: { items: Item[]; selected: string; onSelect: (id: string) => void; onProduct: () => void }) {
+  const [filter, setFilter] = useState<Filter>("전체");
+  const visible = items.filter((item) => matches(item, filter));
+  const item = items.find((entry) => entry.id === selected) || items[0];
+  return <><div className="spec-page-title"><small>{item?.decisionDate?.slice(5).replace("-", ".")} · dunnhumby 과거 사례</small><h1>발주 상세</h1><p>95% 서비스 수준의 초기재고 계획과 예측 판매량을 비교합니다.</p></div><div className="spec-filter-row"><div className="spec-chips">{filters.map((name) => <button key={name} className={filter === name ? "active" : ""} onClick={() => setFilter(name)}>{name} <span>{items.filter((entry) => matches(entry, name)).length}</span></button>)}</div></div><div className="spec-detail-layout"><section className="spec-card spec-table-card"><div className="spec-table-head spec-order-columns"><span>상품</span><span>계획 근거</span><span>95% 초기재고</span></div>{visible.map((entry) => <button key={entry.id} className={`spec-table-row spec-order-columns ${entry.id === selected ? "selected" : ""}`} onClick={() => onSelect(entry.id)}><span><strong><ProductIcon name={entry.id} />{entry.id}</strong><small>다음 날 예측 {number(entry.qBase)}개 · 과거 평균 판매 {number(entry.actualMean)}개</small></span><span><span className={`spec-badge spec-badge--${entry.simulation?.shelfLifeSource === "catalog" ? "green" : "orange"}`}>{entry.qBase > entry.actualMean ? "판매 증가 예상" : entry.simulation?.shelfLifeSource === "catalog" ? "유통기한 표" : "유통기한 규칙 가정"}</span></span><b>{entry.simulation ? `${number(entry.simulation.initialStock)}개` : "—"}</b></button>)}{visible.length === 0 && <div className="spec-empty-state spec-table-empty">이 조건에 해당하는 품목이 없습니다.</div>}</section><OrderPlanner key={item?.id} item={item} onProduct={onProduct} /></div><p className="spec-fineprint">초기재고는 예측 수요와 95% 안전재고를 더한 계획값입니다. 실제 발주 수량은 현재 보유 재고와 입고 예정량을 입력해 계산합니다.</p></>;
+}

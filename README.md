@@ -1,0 +1,137 @@
+# 싱싱비책 대시보드
+
+## 내 매장 로그인 설정
+
+Supabase 프로젝트의 **Project URL**과 **publishable key**(구형 프로젝트는 anon key)를 프로젝트 루트의 `.env`에 입력하세요. `.env.example`에 빈 칸이 준비돼 있습니다.
+
+```dotenv
+VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+```
+
+Supabase 대시보드에서 Authentication → Providers → Email을 활성화하고 `npm run dev`를 다시 실행하세요. 회원가입 후 이메일 확인을 요구하도록 설정했다면 확인 메일을 완료해야 로그인할 수 있습니다. **service_role 키나 secret key는 이 칸에 넣지 마세요.** `VITE_` 값은 브라우저에 노출됩니다. 로그인 뒤에는 내 매장 화면에서 업로드와 분석 결과를 보고, dunnhumby 사례는 별도 데모 화면에서 봅니다. 로컬 실행은 `data/`에 사용자별로 저장하고, 아래 온라인 배포는 Supabase Storage에 저장합니다.
+
+## 무료 온라인 배포 준비
+
+온라인 실행은 [Dockerfile](Dockerfile)로 React 화면과 Python API를 한 Render Web Service에서 제공합니다. 서버의 `PORT`를 사용하고, 업로드 원본·최근 분석 결과·유통기한 승인은 Supabase의 비공개 `freshmate-data` 버킷에 사용자별로 저장합니다. 로컬 실행은 기존 `data/` 저장을 유지합니다.
+
+1. Supabase **SQL Editor**에서 [deploy/supabase-storage.sql](deploy/supabase-storage.sql)을 한 번 실행합니다. 이 SQL은 비공개 버킷과 사용자별 읽기·쓰기 정책을 만듭니다.
+2. 프로젝트를 GitHub 비공개 저장소에 올립니다. `.env`와 `data/uploads`, `data/runs`는 제외됩니다.
+3. Render에서 **New → Web Service → GitHub 저장소 연결**, Runtime을 **Docker**, Instance Type을 **Free**로 선택합니다. 영구 디스크는 추가하지 않습니다.
+4. Render Environment에 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`를 입력한 뒤 **Save, rebuild, and deploy**합니다. `UPSTAGE_API_KEY`는 챗봇이 필요할 때만 입력합니다. `FRESHMATE_CHAT_URL`과 `SCM_SOURCE_DIR`은 비워 둬도 됩니다. 공개 키 두 값은 Vite 빌드 시점에 필요합니다.
+5. 배포 주소가 나오면 Supabase **Authentication → URL Configuration**의 Site URL을 그 주소로 바꾸고 Redirect URLs에도 추가합니다. 회원가입·로그인 후 CSV 업로드와 할인 결과를 확인합니다.
+
+Render 무료 인스턴스는 일정 시간 사용하지 않으면 잠들고 다시 켤 때 지연됩니다. 모델 학습이 무료 인스턴스의 메모리 한도를 넘으면 더 작은 입력으로 시험하거나 유료 컴퓨트가 필요할 수 있습니다. Supabase 무료 Storage는 총 1GB, 파일당 최대 50MB라 온라인 업로드도 50MB로 제한합니다. 무료 프로젝트는 장기간 사용하지 않으면 일시 중지될 수 있습니다. 이 구성은 시제품용이며 여러 명이 동시에 무거운 예측을 실행하는 운영 환경은 아닙니다.
+
+React·TypeScript·Vite 화면과 Python 수요예측·할인 모델을 **이 프로젝트 한 폴더**에서 관리합니다. 원본 `수요예측 - 산종설`의 실행 필수 코드는 `model/`에 모았습니다. 대시보드는 **2006-10-12~2007-02-28 과거 평가 자료**와 할인 정책 시뮬레이션을 사용합니다. 현재 매장의 실시간 매출·재고는 연결되어 있지 않습니다.
+
+화면은 dunnhumby 과거 사례로 작동 방식을 보여주는 **체험 경로**와, 새 파일의 컬럼을 확인하고 예측해 보는 **업로드 실험 경로**로 구분합니다. 업로드 실험은 아직 사용자별 LightGBM 학습·모델 저장이 아닙니다. 팀원 모듈을 붙일 입력·출력 규약과 향후 사장님별 확장 순서는 [PIPELINE_INTEGRATION.md](PIPELINE_INTEGRATION.md)에 정리했습니다.
+
+팀원에게 바로 전달할 함수 서명·입력 컬럼·반환 예시·검증 방법은 [TEAM_HANDOFF.md](TEAM_HANDOFF.md)를 사용하세요.
+
+안내 캐릭터는 **싱싱도사**입니다. 메인 애니메이션은 GIF, 생각 중·분석 완료 상태는 PNG로 표시합니다.
+
+## 팀원에게 공유하기
+
+공유드라이브에는 **`release/FreshMate-team-share.zip` 파일 하나**를 올리면 됩니다. 압축을 풀면 아래 구조의 `FreshMate/` 폴더 하나가 생깁니다.
+
+```text
+FreshMate/
+  src/                 React 화면과 싱싱도사 컴포넌트
+  public/              이미지와 과거 평가 스냅샷
+  scripts/             로컬 API, 업로드 변환, 공유 ZIP 생성
+  model/               SCM 수요예측 모델, 캐시, SDP 할인 시뮬레이터
+  초기재고/             전달받은 원본 계산 코드와 참고 DOCX
+  PIPELINE_INTEGRATION.md  팀원 모듈 연결 규약과 사용자별 확장 경계
+  TEAM_HANDOFF.md          담당 팀원별 함수·결과물 인수인계 가이드
+  .env                 Upstage 설정 (키 포함 ZIP을 만든 경우)
+```
+
+현재 `.env`의 Upstage 키를 팀과 공유하기로 했다면, 프로젝트 루트에서 아래 명령으로 ZIP을 만드세요. `--include-env`를 빼면 키 없이 생성되고 팀원이 `.env.example`을 복사해 자기 키를 입력해야 합니다.
+
+```powershell
+python scripts/package_team.py --include-env
+```
+
+팀원은 ZIP을 풀고 `FreshMate/` 안에서 아래 명령을 실행합니다.
+
+```powershell
+python -m pip install -r requirements.txt
+npm ci
+npm run dev
+```
+
+`npm run dev`가 Vite 화면과 Python API를 함께 켭니다. 서버는 같은 폴더의 `model/`을 사용합니다. 다른 위치의 모델을 쓰려면 `.env`의 `SCM_SOURCE_DIR`을 바꾸고 서버를 다시 시작하세요. ZIP에 `.env`를 포함하면 API 키가 들어 있으니 공유드라이브의 접근 권한을 팀원으로 제한하세요. 원본 `.env`는 Git 공유에서 제외됩니다.
+
+ZIP에는 `node_modules`, `dist`, 업로드 원본, 임시 실행 결과, Python 캐시가 들어가지 않습니다. 이들은 팀원 PC에서 설치하거나 실행 시 다시 생성됩니다. 원본 모델의 `forecast.csv`와 학습 캐시는 실행에 필요하므로 포함됩니다.
+
+## 실행
+
+로컬에서도 한 터미널에서 화면과 Python API를 함께 실행합니다. Python 의존성이 아직 없다면 `python -m pip install -r requirements.txt`를 먼저 실행하세요.
+
+```powershell
+npm ci
+npm run dev
+```
+
+Vite가 출력한 로컬 주소를 여세요. Python API는 함께 실행되며 `127.0.0.1:8765`에서만 요청을 받습니다. 프런트엔드는 Vite 프록시를 통해 `/api`를 호출합니다. 모델 폴더는 기본적으로 `model/`이고, `.env`의 `SCM_SOURCE_DIR`로 변경할 수 있습니다. 화면만 실행하려면 `npm run dev:ui`를 사용합니다.
+
+## 연결된 파이프라인
+
+- **사례 예측으로 할인 다시 계산:** `scm_discount_bridge.py` 실행 → 동일 예측 기준일의 h=1~7 예측을 SUB_COMMODITY 이름별로 합산 → `category_shelf_life_v4.xlsx`에서 같은 이름의 최소 유통기한을 찾아 무할인 기준선 및 SDP 정책 2종을 몬테카를로 시뮬레이션으로 평가 → 대시보드의 대표 5개 품목 갱신.
+- **기존 전처리 캐시로 재학습:** `model/SCM_Project/finalmodel.py` 실행 → 위 할인 시뮬레이션 → 대시보드 JSON 갱신.
+- **친구 전처리부터 재생성:** `model/SCM_Project/claudebuild.py`로 패널·1~7일 특징을 다시 생성 → 원천 M5·Favorita가 있으면 `hoilday1.py`, `hoildayeffect2.py`로 공휴일 날짜·효과 재생성 → `finalmodel.py` → SDP → 대시보드 갱신. 원천 외부 데이터가 없으면 공휴일 재생성은 생략하고 저장된 `reports/` 결과를 사용하며 이 사실을 실행 로그에 표시합니다.
+- 생성된 화면 데이터는 `public/data/forecast-dashboard.json`입니다. 데이터만 새로 동기화하려면 `python scripts/sync_forecast.py`를 실행하세요.
+
+2026-10-29 전달받은 `SCM_Project/README.md`, `claude_eda.py`, `claudebuild.py`, `hoilday1.py`, `hoildayeffect2.py`, `evaluate.py`, `finalmodel.py`를 `model/SCM_Project/`에 포함했습니다. `evaluate.py`는 공휴일 효과·최종 모델에서 가져다 쓰는 평가 모듈이고 `claude_eda.py`는 Favorita 품목을 확인하는 보조 스크립트입니다. README에 언급된 `cm5f` 소스와 원본 trans-prod·M5·Favorita 데이터는 전달되지 않았습니다. 요일 위상·카테고리 대응표와 공휴일 결과는 포함된 `reports/` 캐시를 사용합니다. 현재 `trans_prod_raw.parquet`가 있어 친구 전처리로 특징을 재생성할 수 있지만, 원천 데이터 전체를 처음부터 재현하는 상태는 아닙니다.
+
+할인 정책은 SDP 동적 최적화 2종만 사용합니다. 무할인은 비교 기준선이며 추천 정책이 아닙니다. SDP가 가상의 일별 수요·재고 시나리오에서 기대 이익이 큰 할인율을 고르고, 몬테카를로 시뮬레이션이 정책 결과를 평가합니다. 시뮬레이션의 `profit`은 정가를 1로 정규화한 회차당 값이며 원화 수익이 아닙니다. 유통기한이 7일을 넘으면 8일째 이후 수요는 h=7 예측을 반복하는 가정입니다.
+
+### 새 데이터 업로드
+
+데이터 연결 화면에서 CSV, XLSX, Parquet 파일을 업로드할 수 있습니다(한 파일 최대 250 MB). `scripts/upload_adapter.py`가 날짜·품목·매장·판매값·가격·할인·방문량·분류 컬럼을 제안합니다. `.env`의 Upstage 키가 있으면 헤더와 **값의 자료형만** Solar에 보내 컬럼 매핑을 보완합니다. 사용자가 매핑과 판매값의 단위를 확인한 뒤에만 실행합니다.
+
+`scripts/new_data_pipeline.py`는 새 데이터를 일별 시계열로 정리한 뒤 **친구의 `claudebuild.make_features` 함수**로 1~7일 특징을 만들고 `finalmodel.py`의 LightGBM 설정·`fit_predict` 함수로 예측합니다. 기존 웹 코드에 있던 수작업 특징 생성 함수는 제거했습니다. 모델은 저장된 가중치가 없어서 업로드마다 포함된 과거 특징 캐시로 다시 적합합니다. 현재 분석은 판매량 상위 5개 매장·품목 시계열, 각 시계열 최소 35일 이력을 대상으로 합니다. 원본의 과거 평가 구간 보정과 분위수 계산은 신규 자료에 적용하지 않으며, 새 카테고리와 단위에서의 정확도는 검증되지 않았습니다. 원본 trans-prod 달력 범위 밖의 날짜에는 미국 공휴일 특징을 임의 추정하지 않고 `none`으로 처리합니다.
+
+업로드 실험의 예측과 할인 정책 사이에 `model/stages/prepare_parameters.py`를 두었습니다. 초기재고는 전달받은 W일 판매 블록 평균을 유통기한 7일 이하 품목에 적용합니다. W일마다 재발주하는 친구의 원장 모델과 달리 현재 SDP는 재발주가 없어서, 유통기한이 7일을 넘거나 이력이 부족하면 기존 1.65 안전계수 공식을 유지합니다. `forecast_params.csv`와 `comparison.csv`에 값과 출처를 기록합니다. 가격탄력성은 아직 추정하지 않아 기존 정책 가정을 사용하며, 평가용 실제 탄력성 시나리오도 현재의 고정 가정을 유지합니다.
+
+판매값이 이미 **개수**이면 그대로 사용합니다. 매출액이면 실제 개당 가격으로 나눕니다. 정규화된 값이면 원래 개수로 되돌릴 배율을 사용자가 입력해야 합니다. 배율을 모르면 분석을 시작하지 않습니다. `freshretail`의 `sale_amount`는 전역 정규화 값이므로 원래 개수나 배율 없이 할인 시뮬레이터에 넣을 수 없습니다. 판매 개수로 확인된 경우에는 같은 예측 시점의 h=1~7 예측과 최근 28일 원본 모델 오차로 `q_h1`~`q_h7`·`sigma_e`를 만듭니다. `q_base`는 h=1과 같습니다. 유통기한 매핑이 있는 품목에만 SDP 시뮬레이터를 실행합니다. 현재 가격 탄력성·원가·폐기비와 초기재고 대체 공식의 안전계수는 가정입니다.
+
+현재 사례의 유통기한은 `model/SCM_Project/data/category_shelf_life_v4.xlsx`의 **`category 재분류` 시트, `유통기한(일)` 열**에서 `SUB_COMMODITY` 이름만으로 찾습니다. 같은 이름에 값이 여러 개면 빈 값을 제외한 **가장 짧은 유통기한**을 적용합니다. 사례 할인 계산은 같은 SUB_COMMODITY의 여러 원본 경로를 합쳐 한 번 실행하며, 경로별 예측 평가는 유지합니다. 이름이 없거나 값이 모두 비어 있으면 예측은 유지하고 할인 시뮬레이션만 생략합니다. SDP는 하루 단위라 소수 일수는 내림하며 원래 소수 값도 결과 CSV에 남깁니다. 업로드 실험은 매장·품목별 계산을 유지하면서 유통기한 조회에 같은 이름 규칙을 적용합니다. 이는 매장별 실측 유통기한 검증을 대신하지 않습니다.
+
+### 유통기한 이름 매핑 검토
+
+파이프라인 화면의 **상품명과 유통기한 연결 확인**에서 dunnhumby 사례의 미매칭 SUB_COMMODITY를 검토할 수 있습니다. 업로드 화면에서도 상품명 컬럼을 고른 뒤 같은 검토창을 열 수 있습니다. 이름이 정확히 일치하면 자동 사용하고, 다르면 `LLM 후보 제안` 또는 직접 후보 선택으로 **참고표의 실제 행·유통기한**을 확인한 뒤 승인합니다. LLM은 후보를 제안할 뿐 값을 만들거나 자동 적용하지 않습니다. 승인 후 사례는 `사례 예측으로 할인 다시 계산`, 업로드는 분석 실행을 해야 새 결과에 반영됩니다. 승인 취소도 가능합니다.
+
+승인 기록은 로컬 `data/shelf_life_approvals.json`에 저장해 다음 분석에서도 재사용합니다. 참고표의 최소 유통기한 값이 바뀌면 승인값을 자동 적용하지 않고 재검토 대상으로 돌립니다. 이 파일은 팀 공유 ZIP에 포함되지 않습니다. 현재 로컬 시제품에는 사장님별 로그인·분리 저장소가 없으므로 **같은 PC의 업로드 승인 기록은 공유**됩니다. 실제 다중 사용자 서비스에서는 승인 기록을 인증된 사장님별로 분리해야 합니다. 후보 제안 요청에는 선택한 상품명과 참고표의 품목·유통기한 정보가 Upstage로 전송되지만 판매 이력 행은 전송되지 않습니다. 키가 없거나 LLM 요청이 실패해도 참고표에서 직접 고를 수 있습니다.
+
+연결 검증은 `python -m unittest discover -s tests -p 'test_shelf_life_*.py'`로 실행합니다. 바나나 등 참고표에 같은 이름이 없는 품목은 사람이 승인하기 전까지 예측만 제공됩니다.
+
+업로드와 실행 결과는 이 웹 프로젝트의 `data/uploads/`, `data/runs/`에 저장되고 Git에서 제외됩니다. 홈의 5개 품목 지표는 원래 2006–2007 파일럿 자료이며, 새 업로드 결과는 데이터 연결 화면의 별도 결과 영역에 표시됩니다. 업로드 분석은 상품별 h=1~7 수요와 95% 초기재고 계획을 표시합니다. 유통기한이 매핑되지 않으면 검토창에서 승인하거나 임시 유통기한을 입력할 수 있습니다. 임시 입력값은 결과에 가정으로 표시됩니다.
+
+## Upstage 챗봇 연결
+
+싱싱도사는 독립 화면과 모든 화면의 하단 채팅 버튼에서 열 수 있습니다. `.env`의 `UPSTAGE_API_KEY`와 `UPSTAGE_MODEL`을 로컬 서버가 읽어 Upstage Solar에 요청합니다. 직접 만든 API를 사용하려면 기존 `FRESHMATE_CHAT_URL` 설정을 사용합니다. API 키는 브라우저에 넣지 마세요. [Upstage의 공식 Chat Completions 문서](https://console.upstage.ai/api/chat)를 기준으로 연결했습니다.
+
+싱싱도사는 화면에 나온 예측·재고·할인 자료만 근거로 하오체로 답하도록 설정했습니다. 분석과 무관한 질문 및 직접적인 발주·할인 결정 요청은 서버에서 먼저 분류해 범위를 안내하거나 수치만 중립적으로 설명합니다. 화면에서도 응답에 남은 Markdown 기호를 제거합니다.
+
+소개, 선택 상품의 예측 오차, 95% 초기재고 계산, 할인 정책별 이익 질문은 선택한 분석 결과를 근거로 Solar가 답변을 생성합니다. 업로드 분석 결과가 없을 때는 기존 사례를 사용한다고 밝히도록 지시합니다. 서버는 현재 질문 하나와 선택한 분석 결과만 전달하고, Solar의 SSE 텍스트 조각을 `/api/chat/stream`으로 곧바로 중계해 채팅창에 이어 붙입니다. 범위 밖 질문과 직접적인 발주·할인 결정 요청에는 서버의 고정 안전 안내를 사용합니다.
+
+어느 화면에서든 오른쪽 아래 싱싱도사 버튼으로 작은 채팅창을 열 수 있고, 창 윗부분을 드래그해 옮길 수 있습니다. 채팅창의 확장 버튼으로 전체 화면을 열 수 있으며, 두 화면은 같은 대화 내용을 공유합니다. 홈 인사와 업로드 안내에도 싱싱도사가 표시됩니다.
+
+요청 예시:
+
+```json
+{"messages":[{"role":"user","content":"바나나 예측 오차는?"}],"context":{"item":"BANANAS","elasticity":1.5}}
+```
+
+응답은 `{"answer":"답변 내용"}` 형식이어야 합니다. `FRESHMATE_CHAT_URL`이 없으면 `.env`의 Upstage 설정을 사용합니다.
+
+`scripts/local_api.py` 또는 챗봇 규칙을 수정한 뒤에는 실행 중인 `npm run dev`를 종료하고 다시 실행해야 Python 서버에 새 코드가 반영됩니다. 화면이 이전 서버를 감지하면 재시작 안내를 표시합니다.
+
+## 싱싱도사 이미지
+
+- `public/characters/singsing-main.gif`: 홈과 채팅 버튼의 메인 애니메이션
+- `public/characters/singsing-thinking.png`: 질문 대기·분석 중 정지 이미지
+- `public/characters/singsing-done.png`: 답변·분석 완료 정지 이미지
+- `src/SingsingCharacter.tsx`: 화면별 이미지 선택

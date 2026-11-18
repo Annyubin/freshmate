@@ -1,0 +1,13 @@
+.env
+.git
+node_modules
+dist
+data/uploads
+data/runs
+data/shelf_life_approvals.json
+release
+tests
+__pycache__
+*.pyc
+*.tsbuildinfo
+*.zip
