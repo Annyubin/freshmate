@@ -64,7 +64,8 @@ def storage_request(user, token, object_name, data=None, content_type="applicati
         if base.endswith(suffix):
             base = base[:-len(suffix)]
             break
-    url = base + "/storage/v1/object/" + STORAGE_BUCKET + "/" + quote(f"{user}/{object_name}", safe="/")
+    endpoint = "/storage/v1/object/" if data is not None else "/storage/v1/object/authenticated/"
+    url = base + endpoint + STORAGE_BUCKET + "/" + quote(f"{user}/{object_name}", safe="/")
     headers = {"apikey": os.environ["VITE_SUPABASE_PUBLISHABLE_KEY"],
                "Authorization": token, "Content-Type": content_type}
     if upsert:

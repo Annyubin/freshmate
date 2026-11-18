@@ -2,11 +2,31 @@ import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import Request
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import local_api
+
+
+def test_private_storage_uses_authenticated_download_path():
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self): return b"saved"
+
+    with (patch.dict(local_api.os.environ, {"VITE_SUPABASE_URL": "https://example.supabase.co",
+                                             "VITE_SUPABASE_PUBLISHABLE_KEY": "public"}),
+          patch.object(local_api, "urlopen", return_value=Response()) as open_url):
+        assert local_api.storage_request("user-a", "Bearer token", "latest.json") == b"saved"
+        request = open_url.call_args.args[0]
+        assert request.full_url.endswith("/storage/v1/object/authenticated/freshmate-data/user-a/latest.json")
+        assert request.get_method() == "GET"
+        local_api.storage_request("user-a", "Bearer token", "latest.json", b"saved")
+        request = open_url.call_args.args[0]
+        assert request.full_url.endswith("/storage/v1/object/freshmate-data/user-a/latest.json")
+        assert request.get_method() == "POST"
 
 
 def test_upload_ownership_is_scoped_to_verified_user(tmp_path):
