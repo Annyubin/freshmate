@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
 
@@ -73,3 +74,25 @@ def test_solar_parser_ignores_reasoning():
              b'data: {"choices":[{"delta":{"content":"answer"}}]}\n',
              b'data: [DONE]\n']
     assert list(solar_text_deltas(lines)) == ["answer"]
+
+
+def test_hosted_chat_uses_built_dashboard_snapshot():
+    with TemporaryDirectory() as directory:
+        built = Path(directory)
+        (built / "data").mkdir()
+        (built / "data/forecast-dashboard.json").write_text(
+            json.dumps({"items": [{"id": "BANANAS", "qBase": 42}]}), encoding="utf-8")
+        with patch("local_api.HOSTED", True), patch("local_api.STATIC_DIR", built):
+            captured, events, responses = run_chat("이 상품의 예측 수요는?")
+        assert not responses
+        assert '"qBase":42' in captured[0][0]["content"]
+        assert events[-1][0] == "done"
+
+
+def test_hosted_chat_reports_missing_snapshot():
+    with TemporaryDirectory() as directory:
+        with patch("local_api.HOSTED", True), patch("local_api.STATIC_DIR", Path(directory)):
+            captured, events, responses = run_chat("이 상품의 예측 수요는?")
+    assert not captured and not events
+    assert responses[0][0] == 503
+    assert "분석 결과 파일" in responses[0][1]["error"]

@@ -90,7 +90,14 @@ export default function SpecDashboard({ onLogin }: { onLogin?: () => void }) {
     return value;
   }
   useEffect(() => { void refreshDashboard().then((value) => { setSelected(value.items[0]?.id || "BANANAS"); setDiscountSelected(value.items.find((entry) => entry.dynamicDiscount)?.id || ""); }).catch((error: Error) => setNotice(error.message)); }, []);
-  useEffect(() => { void fetch("/api/version").then(async (response) => { const version = response.ok ? await response.json() : null; if (version?.chatPersona !== "singsing" || version?.chatVersion !== 3 || version?.pipelineVersion !== 3) setNotice("분석 서버가 이전 버전입니다. npm run dev를 종료하고 다시 실행해 주세요."); }).catch(() => setNotice("분석 서버 연결을 확인해 주세요. npm run dev를 실행해야 챗봇이 동작합니다.")); }, []);
+  useEffect(() => { void fetch("/api/version").then(async (response) => {
+    const version = response.ok ? await response.json() : null;
+    if (version?.chatPersona !== "singsing" || version?.chatVersion !== 3 || version?.pipelineVersion !== 3) {
+      setNotice("분석 서버 버전을 확인해 주세요. 로컬에서는 npm run dev를 다시 실행해야 합니다.");
+    } else if (version?.chatConfigured === false) {
+      setNotice("챗봇 API 키가 설정되지 않았습니다. 배포 환경의 UPSTAGE_API_KEY를 확인해 주세요.");
+    }
+  }).catch(() => setNotice("분석 서버 연결을 확인해 주세요.")); }, []);
   const items = data?.items || [];
   const item = items.find((entry) => entry.id === selected) || items[0];
   const discountItem = items.find((entry) => entry.id === discountSelected && entry.dynamicDiscount) || items.find((entry) => entry.dynamicDiscount);

@@ -58,6 +58,11 @@ STATIC_DIR = HERE / "dist"
 STORAGE_BUCKET = "freshmate-data"
 
 
+def dashboard_snapshot_path():
+    """배포에서는 빌드 산출물, 로컬에서는 원본 화면 데이터를 읽는다."""
+    return (STATIC_DIR if HOSTED else HERE / "public") / "data/forecast-dashboard.json"
+
+
 def storage_request(user, token, object_name, data=None, content_type="application/octet-stream", upsert=False):
     base = os.environ["VITE_SUPABASE_URL"].rstrip("/")
     for suffix in ("/rest/v1", "/auth/v1", "/storage/v1"):
@@ -318,6 +323,16 @@ class UpstageAPIError(RuntimeError):
     pass
 
 
+def upstage_error_message(status):
+    """Upstage 응답 코드를 사용자에게 표시할 진단 문장으로 바꾼다."""
+    return {
+        401: "Upstage API 키 인증에 실패했소. 배포 환경의 UPSTAGE_API_KEY를 확인해 주시오.",
+        403: "이 API 키로 설정한 Upstage 모델을 사용할 수 없소.",
+        404: "설정한 UPSTAGE_MODEL을 찾을 수 없소.",
+        429: "Upstage 요청 한도에 도달했소. 잠시 뒤 다시 시도해 주시오.",
+    }.get(status, f"Upstage 요청이 실패했소 (HTTP {status}).")
+
+
 def call_solar(messages, json_mode=False):
     load_env()
     os.environ.pop("SSLKEYLOGFILE", None)
@@ -334,13 +349,7 @@ def call_solar(messages, json_mode=False):
         with urlopen(request, timeout=40) as response:
             result = json.load(response)
     except HTTPError as exc:
-        reason = {
-            401: "API 키 인증에 실패했어요. .env의 UPSTAGE_API_KEY를 확인해 주세요.",
-            403: "API 키에 이 모델을 사용할 권한이 없어요.",
-            404: "설정한 UPSTAGE_MODEL을 찾을 수 없어요.",
-            429: "요청 한도에 도달했어요. 잠시 후 다시 시도해 주세요.",
-        }.get(exc.code, f"Upstage 요청이 실패했어요 (HTTP {exc.code}).")
-        raise UpstageAPIError(reason) from exc
+        raise UpstageAPIError(upstage_error_message(exc.code)) from exc
     except (URLError, TimeoutError) as exc:
         raise UpstageAPIError("Upstage 연결에 실패했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.") from exc
     return result["choices"][0]["message"]["content"]
@@ -357,7 +366,12 @@ def solar_stream_response(messages):
     request = Request("https://api.upstage.ai/v1/chat/completions",
                       data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
                       headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"}, method="POST")
-    return urlopen(request, timeout=60)
+    try:
+        return urlopen(request, timeout=60)
+    except HTTPError as exc:
+        raise UpstageAPIError(upstage_error_message(exc.code)) from exc
+    except (URLError, TimeoutError) as exc:
+        raise UpstageAPIError("Upstage 연결에 실패했소. 잠시 뒤 다시 시도해 주시오.") from exc
 
 
 def solar_text_deltas(lines):
@@ -464,7 +478,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith("/api/"):
             return self.serve_static()
         if self.path == "/api/version":
-            return self.respond(200, {"site": "싱싱비책", "chatPersona": "singsing", "chatVersion": 3, "pipelineVersion": 3})
+            return self.respond(200, {"site": "싱싱비책", "chatPersona": "singsing", "chatVersion": 3,
+                                      "pipelineVersion": 3,
+                                      "chatConfigured": bool(os.environ.get("UPSTAGE_API_KEY") or os.environ.get("FRESHMATE_CHAT_URL"))})
         if self.path == "/api/shelf-life/review":
             try:
                 params_path = SOURCE / "results/scm_project/forecast_params.csv"
@@ -693,8 +709,10 @@ class Handler(BaseHTTPRequestHandler):
                 question = history[-1]["content"]
                 kind = classify_question(question, history[:-1])
                 context = body.get("context") if isinstance(body.get("context"), dict) else {}
-                dashboard_path = HERE / "public/data/forecast-dashboard.json"
-                dashboard = json.loads(dashboard_path.read_text(encoding="utf-8"))
+                try:
+                    dashboard = json.loads(dashboard_snapshot_path().read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    return self.respond(503, {"error": "분석 결과 파일을 읽지 못했소. 배포된 화면 데이터를 확인해 주시오."})
                 item = next((row for row in dashboard.get("items", []) if row.get("id") == context.get("item")), None)
                 if POLICY.search(question) and context.get("page") in ("home", "discounts", "chat"):
                     item = next((row for row in dashboard.get("items", []) if row.get("id") == context.get("discountItem")), item)

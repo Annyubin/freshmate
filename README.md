@@ -18,7 +18,7 @@ Supabase 대시보드에서 Authentication → Providers → Email을 활성화�
 1. Supabase **SQL Editor**에서 [deploy/supabase-storage.sql](deploy/supabase-storage.sql)을 한 번 실행합니다. 이 SQL은 비공개 버킷과 사용자별 읽기·쓰기 정책을 만듭니다.
 2. 프로젝트를 GitHub 비공개 저장소에 올립니다. `.env`와 `data/uploads`, `data/runs`는 제외됩니다.
 3. Render에서 **New → Web Service → GitHub 저장소 연결**, Runtime을 **Docker**, Instance Type을 **Free**로 선택합니다. 영구 디스크는 추가하지 않습니다.
-4. Render Environment에 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`를 입력한 뒤 **Save, rebuild, and deploy**합니다. `UPSTAGE_API_KEY`는 챗봇이 필요할 때만 입력합니다. `FRESHMATE_CHAT_URL`과 `SCM_SOURCE_DIR`은 비워 둬도 됩니다. 공개 키 두 값은 Vite 빌드 시점에 필요합니다.
+4. Render Environment에 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`를 입력합니다. 싱싱도사 답변을 사용하려면 서버 환경 변수 `UPSTAGE_API_KEY`도 입력하고 **Save, rebuild, and deploy**합니다. 이 키는 `VITE_` 접두사를 붙이거나 Git 저장소의 `.env`에 올리지 마세요. `FRESHMATE_CHAT_URL`과 `SCM_SOURCE_DIR`은 비워 둬도 됩니다. 공개 키 두 값은 Vite 빌드 시점에 필요합니다. 배포 화면에서 API 키 누락 안내가 보이면 Render Environment의 설정을 확인하세요.
 5. 배포 주소가 나오면 Supabase **Authentication → URL Configuration**의 Site URL을 그 주소로 바꾸고 Redirect URLs에도 추가합니다. 회원가입·로그인 후 CSV 업로드와 할인 결과를 확인합니다.
 
 Render 무료 인스턴스는 일정 시간 사용하지 않으면 잠들고 다시 켤 때 지연됩니다. 모델 학습이 무료 인스턴스의 메모리 한도를 넘으면 더 작은 입력으로 시험하거나 유료 컴퓨트가 필요할 수 있습니다. Supabase 무료 Storage는 총 1GB, 파일당 최대 50MB라 온라인 업로드도 50MB로 제한합니다. 무료 프로젝트는 장기간 사용하지 않으면 일시 중지될 수 있습니다. 이 구성은 시제품용이며 여러 명이 동시에 무거운 예측을 실행하는 운영 환경은 아닙니다.
