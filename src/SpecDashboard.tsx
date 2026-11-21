@@ -9,6 +9,7 @@ import ChatPage from "./ChatPage";
 import FloatingChat from "./FloatingChat";
 import SingsingCharacter from "./SingsingCharacter";
 import ProductIcon, { productEmoji } from "./ProductIcon";
+import { productAsset } from "./productAssets";
 import { plainChatText } from "./chatText";
 import { readChatStream } from "./chatStream";
 
@@ -81,6 +82,8 @@ export default function SpecDashboard({ onLogin }: { onLogin?: () => void }) {
   const [answering, setAnswering] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatScope, setChatScope] = useState<"pilot" | "upload">("pilot");
+  const [productQuery, setProductQuery] = useState("");
+  const [productCategory, setProductCategory] = useState("전체");
   async function refreshDashboard() {
     const response = await fetch(`/data/forecast-dashboard.json?time=${Date.now()}`);
     if (!response.ok) throw new Error("분석 결과를 불러오지 못했어요.");
@@ -99,6 +102,7 @@ export default function SpecDashboard({ onLogin }: { onLogin?: () => void }) {
     }
   }).catch(() => setNotice("분석 서버 연결을 확인해 주세요.")); }, []);
   const items = data?.items || [];
+  const visibleItems = items.filter((entry) => (productCategory === "전체" || productAsset(entry.id)?.category === productCategory) && entry.id.toLocaleLowerCase().includes(productQuery.trim().toLocaleLowerCase()));
   const item = items.find((entry) => entry.id === selected) || items[0];
   const discountItem = items.find((entry) => entry.id === discountSelected && entry.dynamicDiscount) || items.find((entry) => entry.dynamicDiscount);
   const policy = discountItem?.dynamicDiscount;
@@ -118,8 +122,9 @@ export default function SpecDashboard({ onLogin }: { onLogin?: () => void }) {
     <main className="spec-main">
       {page === "home" && <>
         <section className="spec-hero"><div><span>FRESH INSIGHTS · HISTORICAL PILOT</span><h1>안녕하세요, 사장님!<br /><em>오늘도 똑똑하게 준비해요.</em></h1><p>싱싱도사와 함께 수요예측부터 발주·할인 결과까지 살펴보세요.</p></div><SingsingCharacter variant="main" className="spec-hero-character" /></section>
-        <Card><Heading title="오늘의 발주 추천" action={<button className="spec-link" onClick={() => go("orders")}>전체 보기 →</button>} /><div className="spec-tiles">{items.map((entry) => <button key={entry.id} className={`spec-tile ${entry.id === selected ? "selected" : ""}`} onClick={() => setSelected(entry.id)}><span className="spec-tile-icon">{productEmoji(entry.id)}</span><strong>{entry.id}</strong><small>권장 발주 기준 <b>{number(entry.simulation?.initialStock)}개</b></small></button>)}</div></Card>
-        <Card><Heading title="β 기반 할인 계산" action={<button className="spec-link" onClick={() => go("discounts")}>전체 보기 →</button>} /><div className="spec-tiles">{items.map((entry) => { const result = entry.dynamicDiscount; return <button key={entry.id} className={`spec-tile ${entry.id === discountSelected ? "selected" : ""}`} onClick={() => { setDiscountSelected(entry.id); setSelected(entry.id); }}><span className="spec-tile-icon">{productEmoji(entry.id)}</span><strong>{entry.id}</strong><small>{result?.status === "ok" ? <><b>{number(result.recommended_discount_percent, 0)}%</b> 계산 할인 · β {number(result.final_beta, 2)}</> : result?.message || "β 결과 없음"}</small></button>; })}</div></Card>
+        <div className="spec-catalog-tools"><div><strong>상품 둘러보기</strong><span>상품을 선택하면 아래 분석 결과가 바뀝니다.</span></div><div className="spec-catalog-controls"><input type="search" value={productQuery} onChange={(event) => setProductQuery(event.target.value)} placeholder="상품명 검색" aria-label="상품명 검색" />{["전체", "과일", "채소"].map((category) => <button key={category} className={productCategory === category ? "active" : ""} onClick={() => setProductCategory(category)} aria-pressed={productCategory === category}>{category}</button>)}</div></div>
+        <Card><Heading title="오늘의 발주 추천" action={<button className="spec-link" onClick={() => go("orders")}>전체 보기 →</button>} /><div className="spec-tiles">{visibleItems.map((entry) => <button key={entry.id} className={`spec-tile ${entry.id === selected ? "selected" : ""}`} onClick={() => setSelected(entry.id)}><span className="spec-tile-icon">{productAsset(entry.id) ? <img src={productAsset(entry.id)!.src} alt="" /> : productEmoji(entry.id)}</span><strong>{entry.id}</strong><small>권장 발주 기준 <b>{number(entry.simulation?.initialStock)}개</b></small></button>)}</div>{!visibleItems.length && <p className="spec-muted">검색 결과가 없습니다.</p>}</Card>
+        <Card><Heading title="β 기반 할인 계산" action={<button className="spec-link" onClick={() => go("discounts")}>전체 보기 →</button>} /><div className="spec-tiles">{visibleItems.map((entry) => { const result = entry.dynamicDiscount; return <button key={entry.id} className={`spec-tile ${entry.id === discountSelected ? "selected" : ""}`} onClick={() => { setDiscountSelected(entry.id); setSelected(entry.id); }}><span className="spec-tile-icon">{productAsset(entry.id) ? <img src={productAsset(entry.id)!.src} alt="" /> : productEmoji(entry.id)}</span><strong>{entry.id}</strong><small>{result?.status === "ok" ? <><b>{number(result.recommended_discount_percent, 0)}%</b> 계산 할인 · β {number(result.final_beta, 2)}</> : result?.message || "β 결과 없음"}</small></button>; })}</div>{!visibleItems.length && <p className="spec-muted">검색 결과가 없습니다.</p>}</Card>
         <div className="spec-home-bottom"><Card><span className="spec-eyebrow">선택한 상품 · {item?.id}</span><Heading title="앞으로 7일 재고 흐름" /><HomeOrderChart item={item} /></Card><Card className="spec-decision"><Heading title="발주 결정" /><div className="spec-badges"><span className="spec-badge spec-badge--blue">{item && item.qBase > item.actualMean ? "판매 증가 예상" : "95% 안전재고"}</span></div><small className="spec-decision-label">권장 초기재고 수준</small><strong className="spec-big">{number(item?.simulation?.initialStock)}<small>개</small></strong><div className="spec-soft-box"><small>내일 예상 재고량</small><strong>{number(nextBalance, 1)}개</strong></div><p>실제 발주량은 보유 재고와 입고 예정량을 입력해 계산합니다.</p><button className="spec-solid" onClick={() => go("orders")}>발주 상세에서 보기</button></Card></div>
         <div className="spec-home-bottom spec-home-bottom--discount"><Card><span className="spec-eyebrow">선택한 상품 · {discountItem?.id || "할인 결과 없음"}</span><Heading title="할인 반응계수와 기본 수요" /><div className="spec-product-metrics"><div><small>적용된 최종 β</small><strong>{number(policy?.final_beta, 3)}</strong><p>{policy?.beta_source || "β 미산출"}</p></div><div><small>할인 없는 다음 날 수요</small><strong>{number(policy?.q_base, 1)}개</strong><p>미래 실제 판매는 사용하지 않음</p></div></div><p>현재 재고는 실제 보유량이 아니라 95% 초기재고 계획을 넣은 모의 시나리오입니다.</p></Card><Card className="spec-decision"><Heading title="SDP 할인 결과" /><div className="spec-badges"><span className="spec-badge spec-badge--orange">남은 유통기한 {number(policy?.remaining_shelf_life)}일</span><span className="spec-badge spec-badge--gray">{policy?.status === "ok" ? "β 추정 완료" : "β 추정 불가"}</span></div><small className="spec-decision-label">계산 할인율</small><strong className="spec-big">{number(policy?.recommended_discount_percent)}<small>%</small></strong><p>정가 유지 대비 기대 이익 차이 {number(policy?.gain_vs_no_discount, 2)} · 모의 품절 위험 {number(policy?.stockout_risk_percent, 1)}%</p><div className="spec-soft-box"><small>할인 후 기대 이익 · 정규화</small><strong>{number(policy?.expected_value, 2)}</strong></div><button className="spec-solid" onClick={() => go("discounts")}>할인 상세에서 보기</button></Card></div>
       </>}

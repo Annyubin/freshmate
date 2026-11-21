@@ -117,7 +117,7 @@ def feature_rows(panels, preprocess, calendar, active_window):
     """Use the supplied claudebuild.make_features for uploaded daily panels."""
     calendar_keys = {pd.Timestamp(date).normalize(): key for date, key in
                      zip(calendar["date"], calendar["hol_key"]) if pd.notna(date)}
-    future, holdout = [], []
+    future, holdout, user_training = [], [], []
     outside_calendar = False
     for part in panels:
         part = part.sort_values("date").reset_index(drop=True)
@@ -138,6 +138,14 @@ def feature_rows(panels, preprocess, calendar, active_window):
         first_date = pd.Timestamp(part["date"].iloc[0]).normalize()
         for h in range(1, 8):
             rows = preprocess.make_features(panel, h).set_index("DAY")
+            for target_day in range(29 + h, n + 1):
+                record = rows.loc[target_day].to_dict()
+                record.pop("dow_idx", None)
+                target_date = first_date + timedelta(days=target_day - 1)
+                record.update({"DAY": target_day, "target": float(part["quantity"].iloc[target_day - 1]),
+                               "hol_key": calendar_keys.get(target_date) or "none",
+                               "dow_real": target_date.weekday(), "active": True})
+                user_training.append((h, record))
             target_days = [n + h] + (list(range(max(1, n - 27), n + 1)) if h == 1 else [])
             for target_day in target_days:
                 if target_day - h < 28:
@@ -163,7 +171,7 @@ def feature_rows(panels, preprocess, calendar, active_window):
                     holdout.append(record)
                 else:
                     future.append(record)
-    return future, holdout, outside_calendar
+    return future, holdout, user_training, outside_calendar
 
 
 def main():
@@ -185,38 +193,56 @@ def main():
     if args.smoke:
         fm.LGBM_PARAMS["n_estimators"] = 8
     cal, phase, _, _, cats = fm.load_context()
-    warnings = ["친구가 전달한 claudebuild.make_features로 업로드 자료의 시계열 특징을 만들고 원본 LightGBM으로 예측합니다. 원본 평가 파이프라인의 시간순 보정·분위수는 신규 자료에 재사용하지 않습니다."]
+    warnings = ["claudebuild.make_features로 업로드 시계열 특징을 만들고 기존 과거 자료와 함께 LightGBM을 학습합니다. 원본 평가 파이프라인의 시간순 보정·분위수는 신규 자료에 재사용하지 않습니다."]
     if any(str(part["path"].iloc[-1]) not in cats["path"] for part in panels):
         warnings.append("새 품목의 분류 경로가 원래 학습 범주에 없어 해당 범주 특징은 미지 값으로 처리됩니다.")
     if any(part["traffic"].isna().all() for part in panels):
         warnings.append("방문량 컬럼이 없어 방문량 특징은 결측으로 처리됩니다.")
-    future, holdout, outside_calendar = feature_rows(panels, preprocess, cal, fm.ev.ACTIVE_WINDOW)
+    future, holdout, user_training, outside_calendar = feature_rows(panels, preprocess, cal, fm.ev.ACTIVE_WINDOW)
     if outside_calendar:
         warnings.append("원본 trans-prod 달력 밖의 날짜에는 미국 공휴일 특징을 추정하지 않고 '없음'으로 처리합니다.")
     predictions = []
     holdout_predictions = []
+    model_dir = args.output / "models"
+    model_dir.mkdir(parents=True, exist_ok=True)
     for h in range(1, 8):
-        print(f"SCM horizon {h}/7: original cached features -> LightGBM", flush=True)
+        print(f"SCM horizon {h}/7: historical + uploaded data -> LightGBM", flush=True)
         train = pd.read_parquet(args.source / f"SCM_Project/data/cache/features_h{h}.parquet")
         train = fm.add_context(train[train["target"].notna()], cal, phase)
-        test_rows = [row for row in future if row["h"] == h]
-        if h == 1:
-            test_rows += holdout
-        if not test_rows:
+        future_rows = [row for row in future if row["h"] == h]
+        if not future_rows:
             continue
-        test = pd.DataFrame(test_rows)
+        test = pd.DataFrame(future_rows)
         test["dow_real"] = pd.Categorical(test["dow_real"], categories=range(7))
-        values = fm.fit_predict(lgb, train, int(train["DAY"].max()) + 1, test, cats)
-        for row, value in zip(test_rows, values):
+        user_rows = pd.DataFrame([row for horizon, row in user_training if horizon == h])
+        if user_rows.empty:
+            warnings.append(f"h={h}: 업로드 이력이 짧아 사용자별 학습 행이 없습니다. 기존 학습 데이터로만 예측합니다.")
+        else:
+            for field in ("path", "commodity"):
+                cats[field] = sorted(set(cats[field]) | set(user_rows[field].dropna().astype(str)))
+        historical = train[(train["DAY"] > fm.EDGE_SKIP) & train["active"]]
+        training = pd.concat([historical, user_rows], ignore_index=True) if not user_rows.empty else historical
+        training["dow_real"] = pd.Categorical(training["dow_real"], categories=range(7))
+        weights = np.r_[np.ones(len(historical)), np.full(len(user_rows), 20.0)]
+        fitted = lgb.LGBMRegressor(**fm.LGBM_PARAMS)
+        fitted.fit(fm.prep_X(training, cats), training["target"], sample_weight=weights)
+        fitted.booster_.save_model(str(model_dir / f"lightgbm_h{h}.txt"))
+        values = np.clip(fitted.predict(fm.prep_X(test, cats)), 0, None)
+        for row, value in zip(future_rows, values):
             result = {"store": row["store"], "item": row["item"], "originDate": row["origin_date"],
                       "targetDate": row["target_date"], "h": row["h"], "forecast": round(float(value), 4)}
-            if "actual" in row:
-                result["actual"] = row["actual"]
-                holdout_predictions.append(result)
-            else:
-                predictions.append(result)
+            predictions.append(result)
+        if h == 1 and holdout:
+            holdout_frame = pd.DataFrame(holdout)
+            holdout_frame["dow_real"] = pd.Categorical(holdout_frame["dow_real"], categories=range(7))
+            baseline = fm.fit_predict(lgb, train, int(train["DAY"].max()) + 1, holdout_frame, cats)
+            for row, value in zip(holdout, baseline):
+                holdout_predictions.append({"store": row["store"], "item": row["item"],
+                                            "actual": row["actual"], "forecast": float(value)})
         del train
-    output = {"source": "SCM_Project/claudebuild.py + finalmodel.py (same source feature generator and LightGBM settings)",
+    output = {"source": "SCM_Project/claudebuild.py + uploaded-data LightGBM training",
+              "model": {"family": "LightGBM", "trainingRows": len(user_training),
+                        "horizons": 7, "storage": "user-scoped models/<upload-id>/lightgbm_h*.txt"},
               "unit": "개" if config["unit"] != "normalized" else "복원된 개수",
               "nSeries": selected_count, "forecasts": predictions, "warnings": warnings,
               "holdoutDays": 28, "inventoryPlans": [], "discount": None}

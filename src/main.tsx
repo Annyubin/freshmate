@@ -11,6 +11,7 @@ import "./pilot-pipeline-tools.css";
 import "./analysis-extensions.css";
 import "./historical-evaluation.css";
 import "./fresh-palette.css";
+import "./product-catalog.css";
 import "./auth.css";
 
 function App() {

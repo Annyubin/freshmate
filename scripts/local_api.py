@@ -308,6 +308,10 @@ def execute_upload(upload_id, source_path, config_path, user=None, token=None):
         if process.wait() != 0:
             raise RuntimeError("새 데이터 분석이 실패했습니다. 실행 로그를 확인해 주세요.")
         result = json.loads((output / "analysis.json").read_text(encoding="utf-8"))
+        if HOSTED and user and token:
+            for model_file in sorted((output / "models").glob("lightgbm_h*.txt")):
+                storage_request(user, token, f"models/{upload_id}/{model_file.name}",
+                                model_file.read_bytes(), "text/plain", upsert=True)
         with LOCK:
             state.update(stage="complete", result=result)
             save_upload_state(user, state, token)
