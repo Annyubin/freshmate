@@ -11,11 +11,27 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 
 from shelf_life import load_shelf_life
-from shelf_life_review import approve, catalog, load_approvals, resolve, revoke
+from shelf_life_review import approve, catalog, load_approvals, resolve, revoke, set_owner_days, review_items
 from scm_discount_bridge import build_bridge
 
 
 class ShelfLifeReviewTests(unittest.TestCase):
+    def test_banana_can_use_owner_confirmed_days_without_claiming_catalog_match(self):
+        reference = catalog()
+        shelf_map = load_shelf_life()
+        self.assertEqual(resolve("BANANAS", "upload", reference,
+                                 {"upload": {}, "demo": {}}, shelf_map)[1], None)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "approvals.json"
+            set_owner_days("upload", "BANANAS", 4, path)
+            saved = load_approvals(path)
+            self.assertEqual(resolve("BANANAS", "upload", reference, saved, shelf_map),
+                             (4.0, 4, "owner_entered_days"))
+            self.assertEqual(review_items(["BANANAS"], "upload", reference, saved)[0]["status"], "approved")
+            self.assertEqual(resolve("BANANAS", "demo", reference, saved, shelf_map)[1], None)
+            with self.assertRaises(ValueError):
+                set_owner_days("upload", "BANANAS", 0, path)
+
     def test_approval_applies_only_in_its_scope_and_can_be_revoked(self):
         reference = catalog()
         shelf_map = load_shelf_life()

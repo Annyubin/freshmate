@@ -42,7 +42,8 @@ class ShelfLifeAPITests(unittest.TestCase):
 
     def test_review_approve_and_revoke(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.dict(os.environ, {"FRESHMATE_SHELF_LIFE_APPROVALS": str(Path(directory) / "approvals.json")}):
+            with patch.object(local_api, "verified_user", return_value="test-user"), \
+                    patch.object(local_api, "approvals_path", return_value=Path(directory) / "approvals.json"):
                 server = ThreadingHTTPServer(("127.0.0.1", 0), local_api.Handler)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
@@ -72,6 +73,9 @@ class ShelfLifeAPITests(unittest.TestCase):
                     self.assertEqual(next(row for row in after["items"] if row["item"] == "BANANAS")["status"], "approved")
                     post("revoke", {"scope": "demo", "item": "BANANAS"})
                     self.assertEqual(next(row for row in get()["items"] if row["item"] == "BANANAS")["status"], "missing")
+                    post("owner-days", {"scope": "upload", "item": "BANANAS", "days": 4})
+                    saved = json.loads((Path(directory) / "approvals.json").read_text(encoding="utf-8"))
+                    self.assertEqual(saved["upload"]["bananas"]["ownerDays"], 4)
                 finally:
                     server.shutdown()
                     server.server_close()

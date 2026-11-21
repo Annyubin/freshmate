@@ -19,7 +19,7 @@ from chat_guard import classify_question, fixed_reply, pilot_context, upload_con
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
-from shelf_life_review import approve, catalog, load_approvals, review_items, revoke, normalize
+from shelf_life_review import approve, catalog, load_approvals, review_items, revoke, normalize, set_owner_days
 
 
 def load_env():
@@ -62,6 +62,10 @@ DISPOSAL_OPTIONS = (0.0, 0.02, 0.05, 0.10)
 
 def preferences_path(user):
     return RUN_DIR / "users" / user / "preferences.json"
+
+
+def store_history_path(user):
+    return RUN_DIR / "users" / user / "history.csv.gz"
 
 
 def load_preferences(user, token=None):
@@ -334,6 +338,16 @@ def execute_upload(upload_id, source_path, config_path, user=None, token=None):
     try:
         with LOCK:
             state["stage"] = "preprocessing"
+        if user:
+            history_path = store_history_path(user)
+            if HOSTED and token and not history_path.is_file():
+                try:
+                    content = storage_request(user, token, "history.csv.gz")
+                    history_path.parent.mkdir(parents=True, exist_ok=True)
+                    history_path.write_bytes(content)
+                except FileNotFoundError:
+                    pass
+            command.extend(["--history", str(history_path)])
         process_env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
         if user:
             process_env["FRESHMATE_SHELF_LIFE_APPROVALS"] = str(approvals_path(user))
@@ -351,6 +365,13 @@ def execute_upload(upload_id, source_path, config_path, user=None, token=None):
         if process.wait() != 0:
             raise RuntimeError("새 데이터 분석이 실패했습니다. 실행 로그를 확인해 주세요.")
         result = json.loads((output / "analysis.json").read_text(encoding="utf-8"))
+        if user:
+            updated_history = output / "history.csv.gz"
+            if HOSTED and token:
+                storage_request(user, token, "history.csv.gz", updated_history.read_bytes(),
+                                "application/gzip", upsert=True)
+            history_path.parent.mkdir(parents=True, exist_ok=True)
+            updated_history.replace(history_path)
         if HOSTED and user and token:
             for model_file in sorted((output / "models").glob("lightgbm_h*.txt")):
                 storage_request(user, token, f"models/{upload_id}/{model_file.name}",
@@ -614,6 +635,11 @@ class Handler(BaseHTTPRequestHandler):
                         record = approve(body["scope"], body["item"], body["target"], catalog(), approvals_path(user))
                     persist_approvals(user, token)
                     return self.respond(200, {"approved": record})
+                if self.path == "/api/shelf-life/owner-days":
+                    with LOCK:
+                        record = set_owner_days(body["scope"], body["item"], body["days"], approvals_path(user))
+                    persist_approvals(user, token)
+                    return self.respond(200, {"approved": record})
                 if self.path == "/api/shelf-life/revoke":
                     if HOSTED and body.get("scope") != "upload":
                         return self.respond(403, {"error": "데모 매핑은 온라인에서 변경할 수 없습니다."})
@@ -634,7 +660,7 @@ class Handler(BaseHTTPRequestHandler):
                 if suffix not in (".csv", ".xlsx", ".parquet"):
                     return self.respond(400, {"error": "CSV, XLSX, Parquet 파일을 선택해 주세요."})
                 size = int(self.headers.get("Content-Length", "0"))
-                max_size = 50 if HOSTED else 250
+                max_size = 5 if HOSTED else 250
                 if size < 1 or size > max_size * 1024 * 1024:
                     return self.respond(413, {"error": f"한 파일은 {max_size} MB 이하여야 합니다."})
                 upload_id = str(uuid4())
@@ -752,7 +778,8 @@ class Handler(BaseHTTPRequestHandler):
                 config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
                 with LOCK:
                     state = upload_state(user, token)
-                    if state["running"] or STATE["running"]:
+                    if state["running"] or STATE["running"] or UPLOAD_STATE["running"] or any(
+                            other["running"] for other in UPLOAD_STATES.values()):
                         return self.respond(409, {"error": "다른 분석이 실행 중입니다."})
                     state.update(running=True, stage="starting", error=None, log=[], result=None, uploadId=upload_id)
                 threading.Thread(target=execute_upload, args=(upload_id, source_path, config_path, user, token), daemon=True).start()
@@ -856,7 +883,8 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "preprocess" and (missing := preprocessing_missing()):
             return self.respond(400, {"error": "전처리 원본 파일이 없어 전체 재생성을 시작할 수 없어요.", "missing": missing})
         with LOCK:
-            if STATE["running"]:
+            if STATE["running"] or UPLOAD_STATE["running"] or any(
+                    other["running"] for other in UPLOAD_STATES.values()):
                 return self.respond(409, {"error": "Pipeline is already running"})
             STATE.update(running=True, stage="starting", error=None, log=[], completed=None)
         threading.Thread(target=execute, args=(mode,), daemon=True).start()

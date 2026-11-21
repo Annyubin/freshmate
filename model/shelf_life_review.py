@@ -89,6 +89,19 @@ def approve(scope: str, item: str, target_name: str, reference: dict[str, dict],
     return record
 
 
+def set_owner_days(scope: str, item: str, days: int, path: Path | None = None) -> dict:
+    if scope != "upload" or not isinstance(item, str) or not 0 < len(item.strip()) <= 200:
+        raise ValueError("업로드 상품명을 확인해 주세요.")
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 90:
+        raise ValueError("유통기한은 1~90일의 정수로 입력해 주세요.")
+    data = load_approvals(path)
+    record = {"item": item.strip(), "ownerDays": days,
+              "approvedAt": datetime.now(timezone.utc).isoformat()}
+    data[scope][normalize(item)] = record
+    _write_approvals(data, path)
+    return record
+
+
 def revoke(scope: str, item: str, path: Path | None = None) -> None:
     if scope not in SCOPES or not normalize(item):
         raise ValueError("매핑 범위 또는 상품명이 올바르지 않습니다.")
@@ -111,6 +124,9 @@ def resolve(item: str, scope: str, reference: dict[str, dict] | None = None,
     record = approvals[scope].get(normalize(item))
     if not record:
         return None, None, "missing"
+    if scope == "upload" and isinstance(record.get("ownerDays"), int) and 1 <= record["ownerDays"] <= 90:
+        days = record["ownerDays"]
+        return float(days), days, "owner_entered_days"
     reference = reference if reference is not None else catalog()
     candidate = reference.get(normalize(record.get("target", "")))
     if candidate is None or candidate["rawDays"] != record.get("confirmedRawDays"):
@@ -127,8 +143,8 @@ def review_items(items: list[str], scope: str, reference: dict[str, dict] | None
     result = []
     for item in sorted(set(items)):
         raw, whole, source = resolve(item, scope, reference, approvals, shelf_map)
-        status = "exact" if source.startswith("category_") else "approved" if source.startswith("approved_alias:") else "missing"
+        status = "exact" if source.startswith("category_") else "approved" if source.startswith(("approved_alias:", "owner_entered_days")) else "missing"
         result.append({"item": item, "status": status, "rawDays": raw,
                        "wholeDays": whole, "source": source,
-                       "target": source.split(":", 1)[1] if status == "approved" else None})
+                       "target": source.split(":", 1)[1] if source.startswith("approved_alias:") else None})
     return result

@@ -1,22 +1,21 @@
-"""Adapt reviewed retail history to the SCM model's actual feature columns.
-
-Uses SCM_Project/finalmodel.py's feature order and LightGBM fit_predict function.
-The original repository does not save a trained model, so this fits from its
-cached historical feature files for each requested horizon.
-"""
+"""Train a store-scoped LightGBM from that store's cumulative sales history."""
 
 import argparse
 import json
 import math
 import os
 import sys
+import gc
 from datetime import timedelta
 from pathlib import Path
 
+os.environ.setdefault("LOKY_MAX_CPU_COUNT", "4")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+
 import numpy as np
 import pandas as pd
-
-os.environ.setdefault("LOKY_MAX_CPU_COUNT", "4")
 
 
 def read_table(path, columns):
@@ -38,7 +37,7 @@ def read_table(path, columns):
     return frame
 
 
-def daily_panel(path, config):
+def daily_panel(path, config, history_path=None):
     mapping = config["mapping"]
     missing = set(("date", "item", "quantity")) - set(mapping)
     if missing:
@@ -85,15 +84,30 @@ def daily_panel(path, config):
         quantity=("quantity", "sum"), price=("price", "mean"),
         discount=("discount", "mean"), traffic=("traffic", "mean"),
         path=("path", "first"), commodity=("commodity", "first"))
+    if history_path is not None and history_path.is_file():
+        history = pd.read_csv(history_path, parse_dates=["date"])
+        expected = set(grouped.columns)
+        if set(history.columns) != expected:
+            raise ValueError("저장된 내 매장 이력의 형식이 올바르지 않습니다.")
+        if history["date"].isna().any() or history[["store", "item"]].isna().any().any():
+            raise ValueError("저장된 내 매장 이력에 날짜 또는 상품이 비어 있습니다.")
+        # This upload replaces any earlier value for the same store, item and day.
+        grouped = pd.concat([history[grouped.columns], grouped], ignore_index=True)
+        grouped = grouped.drop_duplicates(["store", "item", "date"], keep="last")
+    if len(grouped) > 1_000_000:
+        raise ValueError("누적 판매 이력이 100만 행을 넘었습니다. 기간을 나눠 관리해 주세요.")
+    if grouped["store"].nunique() != 1:
+        raise ValueError("다른 매장 데이터가 섞이지 않도록 한 계정에서는 한 매장 ID만 분석할 수 있습니다.")
+    cumulative = grouped.sort_values(["store", "item", "date"]).reset_index(drop=True)
     ranked = grouped.groupby(["store", "item"])["quantity"].sum().sort_values(ascending=False).head(5)
     selected = set(ranked.index.tolist())
     grouped = grouped[grouped.apply(lambda row: (row["store"], row["item"]) in selected, axis=1)]
     panels = []
     for (store, item), part in grouped.groupby(["store", "item"]):
-        part = part.sort_values("date").set_index("date")
+        part = part.sort_values("date").tail(730).set_index("date")
         days = pd.date_range(part.index.min(), part.index.max(), freq="D")
-        if len(days) < 35:
-            raise ValueError(f"{store}/{item}: 최소 35일의 연속 이력이 필요해요.")
+        if len(days) < 36:
+            raise ValueError(f"{store}/{item}: 최소 36일의 연속 이력이 필요해요.")
         missing_days = len(days) - len(part)
         if missing_days and not config.get("fillMissingDays"):
             raise ValueError(f"{store}/{item}: 날짜 {missing_days}일이 빠져 있어요. 0 판매일로 채울지 확인해 주세요.")
@@ -110,7 +124,7 @@ def daily_panel(path, config):
         part["store"], part["item"] = store, item
         part["date"] = days
         panels.append(part.reset_index(drop=True))
-    return panels, len(selected), len(ranked)
+    return panels, len(selected), len(ranked), cumulative
 
 
 def feature_rows(panels, preprocess, calendar, active_window):
@@ -146,7 +160,7 @@ def feature_rows(panels, preprocess, calendar, active_window):
                                "hol_key": calendar_keys.get(target_date) or "none",
                                "dow_real": target_date.weekday(), "active": True})
                 user_training.append((h, record))
-            target_days = [n + h] + (list(range(max(1, n - 27), n + 1)) if h == 1 else [])
+            target_days = [n + h] + list(range(max(1, n - 27), n + 1))
             for target_day in target_days:
                 if target_day - h < 28:
                     continue
@@ -160,6 +174,7 @@ def feature_rows(panels, preprocess, calendar, active_window):
                     outside_calendar = True
                 days_since = record["days_since_sale"]
                 record.update({
+                    "DAY": target_day,
                     "hol_key": key or "none", "dow_real": target_date.weekday(),
                     "active": bool(pd.notna(days_since) and days_since <= active_window),
                     "target_date": target_date.date().isoformat(),
@@ -180,10 +195,13 @@ def main():
     parser.add_argument("input", type=Path)
     parser.add_argument("config", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--history", type=Path)
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
-    panels, selected_count, _ = daily_panel(args.input, config)
+    panels, selected_count, _, cumulative = daily_panel(args.input, config, args.history)
+    args.output.mkdir(parents=True, exist_ok=True)
+    cumulative.to_csv(args.output / "history.csv.gz", index=False, compression="gzip")
     sys.path.insert(0, str(args.source))
     sys.path.insert(0, str(args.source / "SCM_Project"))
     import claudebuild as preprocess
@@ -192,23 +210,23 @@ def main():
 
     if args.smoke:
         fm.LGBM_PARAMS["n_estimators"] = 8
-    cal, phase, _, _, cats = fm.load_context()
-    warnings = ["claudebuild.make_features로 업로드 시계열 특징을 만들고 기존 과거 자료와 함께 LightGBM을 학습합니다. 원본 평가 파이프라인의 시간순 보정·분위수는 신규 자료에 재사용하지 않습니다."]
-    if any(str(part["path"].iloc[-1]) not in cats["path"] for part in panels):
-        warnings.append("새 품목의 분류 경로가 원래 학습 범주에 없어 해당 범주 특징은 미지 값으로 처리됩니다.")
+    cal = pd.DataFrame(columns=["date", "hol_key"])
+    cats = {"path": sorted(set(cumulative["path"].dropna().astype(str))),
+            "commodity": sorted(set(cumulative["commodity"].dropna().astype(str))),
+            "hol_key": ["none"]}
+    warnings = ["이 예측 모델은 이 계정에 업로드한 매장 이력으로만 학습했습니다. 공통 dunnhumby 자료는 학습에 사용하지 않습니다. 국내 공휴일 정보는 아직 연결되지 않았습니다."]
     if any(part["traffic"].isna().all() for part in panels):
         warnings.append("방문량 컬럼이 없어 방문량 특징은 결측으로 처리됩니다.")
-    future, holdout, user_training, outside_calendar = feature_rows(panels, preprocess, cal, fm.ev.ACTIVE_WINDOW)
-    if outside_calendar:
-        warnings.append("원본 trans-prod 달력 밖의 날짜에는 미국 공휴일 특징을 추정하지 않고 '없음'으로 처리합니다.")
+    future, holdout, user_training, _ = feature_rows(panels, preprocess, cal, fm.ev.ACTIVE_WINDOW)
     predictions = []
     holdout_predictions = []
+    evaluation_rows = []
+    forecast_methods = []
+    validation_rows = []
     model_dir = args.output / "models"
     model_dir.mkdir(parents=True, exist_ok=True)
     for h in range(1, 8):
-        print(f"SCM horizon {h}/7: historical + uploaded data -> LightGBM", flush=True)
-        train = pd.read_parquet(args.source / f"SCM_Project/data/cache/features_h{h}.parquet")
-        train = fm.add_context(train[train["target"].notna()], cal, phase)
+        print(f"SCM horizon {h}/7: this store's cumulative data -> LightGBM", flush=True)
         future_rows = [row for row in future if row["h"] == h]
         if not future_rows:
             continue
@@ -216,36 +234,86 @@ def main():
         test["dow_real"] = pd.Categorical(test["dow_real"], categories=range(7))
         user_rows = pd.DataFrame([row for horizon, row in user_training if horizon == h])
         if user_rows.empty:
-            warnings.append(f"h={h}: 업로드 이력이 짧아 사용자별 학습 행이 없습니다. 기존 학습 데이터로만 예측합니다.")
-        else:
-            for field in ("path", "commodity"):
-                cats[field] = sorted(set(cats[field]) | set(user_rows[field].dropna().astype(str)))
-        historical = train[(train["DAY"] > fm.EDGE_SKIP) & train["active"]]
-        training = pd.concat([historical, user_rows], ignore_index=True) if not user_rows.empty else historical
-        training["dow_real"] = pd.Categorical(training["dow_real"], categories=range(7))
-        weights = np.r_[np.ones(len(historical)), np.full(len(user_rows), 20.0)]
-        fitted = lgb.LGBMRegressor(**fm.LGBM_PARAMS)
-        fitted.fit(fm.prep_X(training, cats), training["target"], sample_weight=weights)
+            raise ValueError(f"h={h}: 내 매장 학습 행이 없습니다. 최소 36일 이상의 판매 이력이 필요합니다.")
+        user_rows["dow_real"] = pd.Categorical(user_rows["dow_real"], categories=range(7))
+        params = {**fm.LGBM_PARAMS, "min_child_samples": 10, "num_leaves": 15, "n_jobs": 1,
+                  "n_estimators": 8 if args.smoke else 200}
+        horizon_holdout = [row for row in holdout if row["h"] == h]
+        selected_method = {}
+        if horizon_holdout:
+            holdout_frame = pd.DataFrame(horizon_holdout)
+            holdout_frame["dow_real"] = pd.Categorical(holdout_frame["dow_real"], categories=range(7))
+            cutoff = holdout_frame.groupby("series_id")["DAY"].min().to_dict()
+            validation_train = user_rows[user_rows.apply(
+                lambda row: row["DAY"] < cutoff.get(row["series_id"], 0), axis=1)]
+            if len(validation_train) >= 14:
+                validation_model = lgb.LGBMRegressor(**params)
+                validation_model.fit(fm.prep_X(validation_train, cats), validation_train["target"])
+                model_values = np.clip(validation_model.predict(fm.prep_X(holdout_frame, cats)), 0, None)
+            else:
+                model_values = None
+            for index, row in enumerate(horizon_holdout):
+                baseline_value = max(0.0, float(holdout_frame.iloc[index]["rmean_7"]))
+                validation_rows.append({"h": h, "DAY": row["DAY"], "series_id": row["series_id"], "store": row["store"],
+                                        "item": row["item"], "actual": row["actual"],
+                                        "baseline": baseline_value,
+                                        "model": float(model_values[index]) if model_values is not None else None})
+            for series_id in cutoff:
+                series_rows = [row for row in validation_rows if row["h"] == h and row["series_id"] == series_id]
+                if model_values is None or len(series_rows) < 28:
+                    selected_method[series_id] = "own_7day_average"
+                else:
+                    selection_rows = sorted(series_rows, key=lambda row: row["DAY"])[:14]
+                    model_error = sum(abs(row["actual"] - row["model"]) for row in selection_rows)
+                    baseline_error = sum(abs(row["actual"] - row["baseline"]) for row in selection_rows)
+                    selected_method[series_id] = "LightGBM" if model_error < baseline_error else "own_7day_average"
+                forecast_methods.append({"store": series_rows[0]["store"], "item": series_rows[0]["item"],
+                                         "h": h, "method": selected_method[series_id]})
+            if h == 1:
+                evaluable = {series_id for series_id in cutoff if sum(
+                    row["h"] == 1 and row["series_id"] == series_id for row in validation_rows) >= 28}
+                for row in validation_rows:
+                    if row["h"] != 1 or row["series_id"] not in evaluable or row["DAY"] < cutoff[row["series_id"]] + 14:
+                        continue
+                    method = selected_method[row["series_id"]]
+                    holdout_predictions.append({"store": row["store"], "item": row["item"],
+                                                "actual": row["actual"],
+                                                "forecast": row["model"] if method == "LightGBM" else row["baseline"]})
+                    evaluation_rows.append(row)
+        fitted = lgb.LGBMRegressor(**params)
+        fitted.fit(fm.prep_X(user_rows, cats), user_rows["target"])
         fitted.booster_.save_model(str(model_dir / f"lightgbm_h{h}.txt"))
         values = np.clip(fitted.predict(fm.prep_X(test, cats)), 0, None)
         for row, value in zip(future_rows, values):
+            if selected_method.get(row["series_id"]) == "own_7day_average":
+                value = max(0.0, float(row["rmean_7"]))
             result = {"store": row["store"], "item": row["item"], "originDate": row["origin_date"],
                       "targetDate": row["target_date"], "h": row["h"], "forecast": round(float(value), 4)}
             predictions.append(result)
-        if h == 1 and holdout:
-            holdout_frame = pd.DataFrame(holdout)
-            holdout_frame["dow_real"] = pd.Categorical(holdout_frame["dow_real"], categories=range(7))
-            baseline = fm.fit_predict(lgb, train, int(train["DAY"].max()) + 1, holdout_frame, cats)
-            for row, value in zip(holdout, baseline):
-                holdout_predictions.append({"store": row["store"], "item": row["item"],
-                                            "actual": row["actual"], "forecast": float(value)})
-        del train
-    output = {"source": "SCM_Project/claudebuild.py + uploaded-data LightGBM training",
+        del fitted, user_rows, test, values
+        if "validation_model" in locals():
+            del validation_model
+        gc.collect()
+    output = {"source": "SCM_Project/claudebuild.py + store-only LightGBM training",
               "model": {"family": "LightGBM", "trainingRows": len(user_training),
-                        "horizons": 7, "storage": "user-scoped models/<upload-id>/lightgbm_h*.txt"},
+                        "historyRows": len(cumulative), "trainingScope": "current_user_only",
+                        "horizons": 7, "storage": "user-scoped models/<upload-id>/lightgbm_h*.txt",
+                        "forecastMethods": forecast_methods},
               "unit": "개" if config["unit"] != "normalized" else "복원된 개수",
               "nSeries": selected_count, "forecasts": predictions, "warnings": warnings,
-              "holdoutDays": 28, "inventoryPlans": [], "discount": None}
+              "holdoutDays": 14, "inventoryPlans": [], "discount": None}
+    if holdout_predictions:
+        actual = sum(row["actual"] for row in holdout_predictions)
+        output["evaluation"] = {"days": 14, "rows": len(holdout_predictions),
+                                "wape": round(100 * sum(abs(row["actual"] - row["forecast"])
+                                                        for row in holdout_predictions) / actual, 2) if actual > 0 else None,
+                                "baselineWape": round(100 * sum(abs(row["actual"] - row["baseline"])
+                                                                for row in evaluation_rows) / actual, 2) if actual > 0 else None,
+                                "lightgbmWape": round(100 * sum(abs(row["actual"] - row["model"])
+                                                                for row in evaluation_rows) / actual, 2)
+                                if actual > 0 and all(row["model"] is not None for row in evaluation_rows) else None}
+    else:
+        warnings.append("이력이 짧아 독립된 마지막 14일 예측 오차율을 계산하지 못했습니다. 예측을 참고용으로만 사용해 주세요.")
     if config.get("runDiscount", True):
         from inventory_plan import Z, freshness, initial_stock
         from demand_curve import expand_forecast
