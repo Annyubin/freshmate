@@ -90,7 +90,7 @@ def pilot_stats(daily, item, days):
         "qBase": sum(forecasts) / len(days),
         "actualMean": sum(actuals) / len(days),
         "sigma": math.sqrt(sum((error - mean_error) ** 2 for error in errors) / (len(errors) - 1)),
-        "wape": 100 * sum(abs(error) for error in errors) / max(sum(actuals), 1e-9),
+        "wape": 100 * sum(abs(error) for error in errors) / sum(actuals) if sum(actuals) > 0 else None,
         "rmse": math.sqrt(sum(error ** 2 for error in errors) / len(errors)),
     }
 

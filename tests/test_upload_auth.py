@@ -3,11 +3,35 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 from urllib.request import Request
+from urllib.error import HTTPError
+from io import BytesIO
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import local_api
+
+
+def test_missing_private_object_is_first_login_not_storage_failure(tmp_path):
+    missing = HTTPError("https://example.supabase.co/storage/v1/object/authenticated/x", 400,
+                        "Bad Request", {}, BytesIO(b'{"code":"NoSuchKey","message":"Object not found"}'))
+    with (patch.object(local_api, "HOSTED", True), patch.object(local_api, "RUN_DIR", tmp_path),
+          patch.dict(local_api.os.environ, {"VITE_SUPABASE_URL": "https://example.supabase.co",
+                                             "VITE_SUPABASE_PUBLISHABLE_KEY": "public"}),
+          patch.object(local_api, "urlopen", side_effect=missing)):
+        assert local_api.load_preferences("new-user", "Bearer token") == {
+            "configured": False, "disposalCostRate": .05}
+
+
+def test_other_storage_errors_are_not_hidden(tmp_path):
+    denied = HTTPError("https://example.supabase.co/storage/v1/object/authenticated/x", 400,
+                       "Bad Request", {}, BytesIO(b'{"code":"AccessDenied","message":"Permission denied"}'))
+    with (patch.object(local_api, "HOSTED", True), patch.object(local_api, "RUN_DIR", tmp_path),
+          patch.dict(local_api.os.environ, {"VITE_SUPABASE_URL": "https://example.supabase.co",
+                                             "VITE_SUPABASE_PUBLISHABLE_KEY": "public"}),
+          patch.object(local_api, "urlopen", side_effect=denied)):
+        with pytest.raises(ValueError, match="파일 저장소 오류"):
+            local_api.load_preferences("new-user", "Bearer token")
 
 
 def test_private_storage_uses_authenticated_download_path():

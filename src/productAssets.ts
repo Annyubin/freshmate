@@ -1,9 +1,14 @@
 const assets: [RegExp, string, string][] = [
+  [/APPLES?|사과/i, "apples", "과일"],
   [/BANANA|바나나/i, "banana", "과일"],
   [/CARROT|당근/i, "carrot", "채소"],
   [/CUCUMBER|오이/i, "cucumber", "채소"],
   [/ORANGE|오렌지/i, "orange", "과일"],
   [/POTATO|감자/i, "potato", "채소"],
+  [/TOMATO|토마토/i, "tomatoes", "채소"],
+  [/ONION|양파/i, "onions", "채소"],
+  [/MUSHROOM|버섯/i, "mushrooms", "채소"],
+  [/YOGURT|요거트/i, "yogurt", "유제품"],
 ];
 
 export function productPhoto(name = "", category = "") {

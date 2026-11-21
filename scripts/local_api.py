@@ -73,9 +73,8 @@ def load_preferences(user, token=None):
             content = storage_request(user, token, "preferences.json")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
-        except ValueError as exc:
-            if "(404)" not in str(exc):
-                raise
+        except FileNotFoundError:
+            pass
     if not path.is_file():
         return {"configured": False, "disposalCostRate": 0.05}
     value = json.loads(path.read_text(encoding="utf-8"))
@@ -94,9 +93,9 @@ def save_preferences(user, token, rate):
     content = json.dumps(value).encode("utf-8")
     path = preferences_path(user)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
     if HOSTED and token:
         storage_request(user, token, "preferences.json", content, "application/json", upsert=True)
+    path.write_bytes(content)
     return {"configured": True, **value}
 
 
@@ -123,6 +122,13 @@ def storage_request(user, token, object_name, data=None, content_type="applicati
             return response.read()
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:300]
+        if data is None and exc.code in (400, 404):
+            try:
+                error = json.loads(detail)
+            except ValueError:
+                error = {}
+            if error.get("code") == "NoSuchKey" or error.get("message") == "Object not found":
+                raise FileNotFoundError(object_name) from exc
         raise ValueError(f"Supabase 파일 저장소 오류 ({exc.code}): {detail}") from exc
     except URLError as exc:
         raise ValueError("Supabase 파일 저장소에 연결할 수 없습니다.") from exc
@@ -135,10 +141,8 @@ def ensure_approvals(user, token):
     if not path.exists():
         try:
             content = storage_request(user, token, "approvals.json")
-        except ValueError as exc:
-            if "(404)" in str(exc):
-                return
-            raise
+        except FileNotFoundError:
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
 
@@ -188,9 +192,8 @@ def upload_state(user, token=None):
                 content = storage_request(user, token, "latest.json")
                 saved.parent.mkdir(parents=True, exist_ok=True)
                 saved.write_bytes(content)
-            except ValueError as exc:
-                if "(404)" not in str(exc):
-                    raise
+            except FileNotFoundError:
+                pass
         if saved.is_file():
             try:
                 state.update(json.loads(saved.read_text(encoding="utf-8")), running=False)
@@ -224,10 +227,8 @@ def require_upload_owner(upload_id, user, token=None):
         for suffix in (".csv", ".xlsx", ".parquet"):
             try:
                 content = storage_request(user, token, upload_id + suffix)
-            except ValueError as exc:
-                if "(404)" in str(exc):
-                    continue
-                raise
+            except FileNotFoundError:
+                continue
             UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
             (UPLOAD_DIR / f"{upload_id}{suffix}").write_bytes(content)
             owner_path.write_text(user, encoding="utf-8")
