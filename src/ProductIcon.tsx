@@ -1,4 +1,4 @@
-import { productAsset } from "./productAssets";
+import { productPhoto } from "./productAssets";
 
 export function productEmoji(name = "") {
   const value = name.toUpperCase();
@@ -14,6 +14,5 @@ export function productEmoji(name = "") {
 }
 
 export default function ProductIcon({ name, className = "" }: { name?: string; className?: string }) {
-  const asset = productAsset(name);
-  return <span className={`spec-product-icon ${className}`} aria-hidden="true">{asset ? <img src={asset.src} alt="" /> : productEmoji(name)}</span>;
+  return <span className={`spec-product-icon ${className}`} aria-hidden="true"><img src={productPhoto(name)} alt="" /></span>;
 }

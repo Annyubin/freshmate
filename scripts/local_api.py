@@ -4,6 +4,7 @@ import json
 import os
 import csv
 import mimetypes
+import math
 import subprocess
 import sys
 import threading
@@ -56,6 +57,47 @@ UPLOAD_STATES = {}
 HOSTED = os.environ.get("FRESHMATE_HOSTED") == "1"
 STATIC_DIR = HERE / "dist"
 STORAGE_BUCKET = "freshmate-data"
+DISPOSAL_OPTIONS = (0.0, 0.02, 0.05, 0.10)
+
+
+def preferences_path(user):
+    return RUN_DIR / "users" / user / "preferences.json"
+
+
+def load_preferences(user, token=None):
+    if user is None:
+        return {"configured": False, "disposalCostRate": 0.05}
+    path = preferences_path(user)
+    if HOSTED and token and not path.is_file():
+        try:
+            content = storage_request(user, token, "preferences.json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        except ValueError as exc:
+            if "(404)" not in str(exc):
+                raise
+    if not path.is_file():
+        return {"configured": False, "disposalCostRate": 0.05}
+    value = json.loads(path.read_text(encoding="utf-8"))
+    rate = float(value["disposalCostRate"])
+    if not math.isfinite(rate) or rate not in DISPOSAL_OPTIONS:
+        raise ValueError("저장된 폐기비용 설정을 확인해 주세요.")
+    return {"configured": True, "disposalCostRate": rate}
+
+
+def save_preferences(user, token, rate):
+    if user is None:
+        raise PermissionError("로그인 설정이 필요합니다.")
+    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(rate) or rate not in DISPOSAL_OPTIONS:
+        raise ValueError("폐기비용은 정가 대비 0%, 2%, 5%, 10% 중에서 골라 주세요.")
+    value = {"disposalCostRate": float(rate)}
+    content = json.dumps(value).encode("utf-8")
+    path = preferences_path(user)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    if HOSTED and token:
+        storage_request(user, token, "preferences.json", content, "application/json", upsert=True)
+    return {"configured": True, **value}
 
 
 def dashboard_snapshot_path():
@@ -487,6 +529,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, {"site": "싱싱비책", "chatPersona": "singsing", "chatVersion": 3,
                                       "pipelineVersion": 3,
                                       "chatConfigured": bool(os.environ.get("UPSTAGE_API_KEY") or os.environ.get("FRESHMATE_CHAT_URL"))})
+        if self.path == "/api/preferences":
+            try:
+                user = verified_user(self.headers)
+                if user is None:
+                    return self.respond(503, {"error": "로그인 설정이 필요합니다."})
+                return self.respond(200, load_preferences(user, self.headers.get("Authorization")))
+            except PermissionError as exc:
+                return self.respond(401, {"error": str(exc)})
+            except (ValueError, OSError, KeyError) as exc:
+                return self.respond(502, {"error": str(exc)})
         if self.path == "/api/shelf-life/review":
             try:
                 params_path = SOURCE / "results/scm_project/forecast_params.csv"
@@ -518,6 +570,18 @@ class Handler(BaseHTTPRequestHandler):
                                "holidayMissing": holiday_inputs_missing()})
 
     def do_POST(self):
+        if self.path == "/api/preferences":
+            try:
+                user = verified_user(self.headers)
+                size = int(self.headers.get("Content-Length", "0"))
+                if size < 2 or size > 1024:
+                    return self.respond(400, {"error": "요청 크기가 올바르지 않습니다."})
+                body = json.loads(self.rfile.read(size))
+                return self.respond(200, save_preferences(user, self.headers.get("Authorization"), body.get("disposalCostRate")))
+            except PermissionError as exc:
+                return self.respond(401, {"error": str(exc)})
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                return self.respond(422, {"error": str(exc)})
         if HOSTED and not auth_enabled() and self.path.startswith("/api/upload/"):
             return self.respond(503, {"error": "로그인 설정이 필요합니다."})
         if self.path.startswith("/api/upload/") or self.path.startswith("/api/shelf-life/"):
@@ -629,7 +693,8 @@ class Handler(BaseHTTPRequestHandler):
                                         "product_id": item, "q_base": row["forecast"]} for row in forecast])
                 inventory = pd.DataFrame([{"store_id": store, "product_id": item,
                                            "current_inventory": stock, "remaining_shelf_life": life,
-                                           "price": price}])
+                                           "price": price,
+                                           "disposal_cost_rate": load_preferences(user, token)["disposalCostRate"]}])
                 metadata = pd.DataFrame([{"product_id": item, "commodity": relation["commodity"],
                                           "sub_commodity": relation["sub_commodity"],
                                           "shelf_life_days": max(life, 1)}])
@@ -677,7 +742,8 @@ class Handler(BaseHTTPRequestHandler):
                 config = {"mapping": mapping, "unit": body.get("unit"), "inverseScale": body.get("inverseScale"),
                           "category": body.get("category"), "discountMode": body.get("discountMode", "rate"),
                           "fillMissingDays": body.get("fillMissingDays", False), "runDiscount": True,
-                          "simulationBatches": 200, "fallbackShelfLifeDays": fallback_life}
+                          "simulationBatches": 200, "fallbackShelfLifeDays": fallback_life,
+                          "disposalCostRate": load_preferences(user, token)["disposalCostRate"]}
                 if config["category"] not in ("PRODUCE", "DAIRY", "DAIRY DELI"):
                     return self.respond(400, {"error": "품목의 카테고리를 선택해 주세요."})
                 RUN_DIR.mkdir(parents=True, exist_ok=True)

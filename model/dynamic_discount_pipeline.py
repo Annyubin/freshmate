@@ -65,6 +65,10 @@ def _input_tables(inventory, metadata):
         raise ValueError("상품 메타데이터에 상품 ID 중복이 있습니다.")
     for key in ("current_inventory", "remaining_shelf_life", "price"):
         stock[key] = pd.to_numeric(stock[key], errors="coerce")
+    if "disposal_cost_rate" in stock:
+        stock["disposal_cost_rate"] = pd.to_numeric(stock["disposal_cost_rate"], errors="coerce")
+        if stock["disposal_cost_rate"].isna().any() or not stock["disposal_cost_rate"].between(0, 0.3).all():
+            raise ValueError("폐기비용 비율은 정가 대비 0~30%여야 합니다.")
     meta["shelf_life_days"] = pd.to_numeric(meta["shelf_life_days"], errors="coerce")
     if (stock[["current_inventory", "remaining_shelf_life", "price"]].isna().any().any()
             or (stock["current_inventory"] < 0).any() or (stock["price"] <= 0).any()
@@ -116,12 +120,14 @@ def run_dynamic_discount_pipeline(historical_sales_df, future_forecast_df,
         inventory = int(first["current_inventory"])
         price = float(first["price"])
         cost_rate = float(first.get("cost_rate", 0.6)) if pd.notna(first.get("cost_rate", 0.6)) else 0.6
+        disposal_cost_rate = float(first.get("disposal_cost_rate", 0.05))
         cost = price * cost_rate * inventory
         common = {"date": first["date"], "store_id": store, "product_id": product,
                   "commodity": first["commodity"], "sub_commodity": first["sub_commodity"],
                   "q_base": float(curve[0]), "q_by_day": curve.tolist(),
                   "current_inventory": inventory, "remaining_shelf_life": life,
                   "price": price, "cost_rate_assumption": cost_rate,
+                  "disposal_cost_rate": disposal_cost_rate,
                   "final_beta": float(beta) if np.isfinite(beta) else np.nan,
                   "beta_source": source}
         if inventory == 0:
@@ -139,7 +145,7 @@ def run_dynamic_discount_pipeline(historical_sales_df, future_forecast_df,
             continue
         model = SDPDynamicMarkdown(curve, life, local_beta_table, first["commodity"],
                                    first["sub_commodity"], price=price,
-                                   I_max=inventory).solve()
+                                   disposal_cost=disposal_cost_rate, I_max=inventory).solve()
         decision = model.decide(life, inventory)
         demand = sum(model.q_by_day[life - t] * model.freshness(t) for t in range(life, 0, -1))
         risk = float(100 * poisson.sf(inventory - 1, demand))

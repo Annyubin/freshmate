@@ -10,6 +10,9 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
 
+LIVE_DYNAMIC_ITEMS = {"BANANAS", "CARROTS MINI PEELED", "CUCUMBERS",
+                      "ORANGES NAVELS ALL", "POTATOES RUSSET (BULK&BAG)"}
+
 
 def main():
     """예측 기준일 전 거래만 사용해 β를 추정하고 모의 초기재고를 평가한다."""
@@ -20,7 +23,7 @@ def main():
     raw = pd.read_parquet(HERE / "model/SCM_Project/data/cache/trans_prod_raw.parquet",
                           columns=["DAY", "STORE_ID", "PRODUCT_ID", "QUANTITY", "SALES_VALUE", "RETAIL_DISC",
                                    "product.COMMODITY_DESC", "product.SUB_COMMODITY_DESC"])
-    names = {row["id"] for row in dashboard["items"]}
+    names = LIVE_DYNAMIC_ITEMS
     choices = raw.loc[raw["product.SUB_COMMODITY_DESC"].isin(names)]
     dominant = (choices.groupby(["product.SUB_COMMODITY_DESC", "product.COMMODITY_DESC"]).size()
                 .reset_index(name="count").sort_values("count", ascending=False)
@@ -30,7 +33,7 @@ def main():
     future, inventory, metadata = [], [], []
     for item in dashboard["items"]:
         name, plan = item["id"], item.get("simulation") or {}
-        if name not in dominant or not plan.get("shelfLifeDays"):
+        if name not in names or name not in dominant or not plan.get("shelfLifeDays"):
             continue
         for horizon, q in enumerate(item.get("qByH") or [], start=1):
             future.append({"date": decision_day + horizon, "store_id": "ALL_STORES",

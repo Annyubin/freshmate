@@ -362,7 +362,8 @@ def main():
             inventory = pd.DataFrame([{"store_id": store, "product_id": item,
                                        "current_inventory": plan["initialStock"],
                                        "remaining_shelf_life": plan["shelfLifeDays"],
-                                       "price": float(prices.iloc[-1])}])
+                                       "price": float(prices.iloc[-1]),
+                                       "disposal_cost_rate": config.get("disposalCostRate", 0.05)}])
             metadata = pd.DataFrame([{"product_id": item, "commodity": relation["commodity"],
                                       "sub_commodity": relation["sub_commodity"],
                                       "shelf_life_days": plan["shelfLifeDays"]}])

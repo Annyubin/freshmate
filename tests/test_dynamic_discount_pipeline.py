@@ -92,3 +92,21 @@ def test_orchestrator_rejects_future_actual_and_missing_fields():
     with pytest.raises(ValueError, match="q_base"):
         pipeline.run_dynamic_discount_pipeline(history(), future.drop(columns=["actual", "q_base"]),
                                                inventory, meta)
+
+
+def test_disposal_cost_rate_changes_the_discount_comparison():
+    future = pd.DataFrame([{"date": day, "store_id": "A", "product_id": "X", "q_base": 2}
+                           for day in (10, 11, 12)])
+    base_inventory = {"store_id": "A", "product_id": "X", "current_inventory": 12,
+                      "remaining_shelf_life": 3, "price": 1}
+    meta = pd.DataFrame([{"product_id": "X", "commodity": "TEST", "sub_commodity": "ITEM",
+                          "shelf_life_days": 3}])
+    beta_table = pd.DataFrame([{"commodity": "TEST", "sub_commodity": "ITEM",
+                                "final_beta": 1.5, "beta_source": "sub_direct"}])
+    def result(rate):
+        inventory = pd.DataFrame([{**base_inventory, "disposal_cost_rate": rate}])
+        return pipeline.run_dynamic_discount_pipeline(pd.DataFrame(), future, inventory, meta,
+                                                      refresh_beta=False, beta_table=beta_table).iloc[0]
+    assert result(0)["disposal_cost_rate"] == 0
+    assert result(.1)["disposal_cost_rate"] == .1
+    assert result(.1)["expected_value"] < result(0)["expected_value"]

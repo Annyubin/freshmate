@@ -62,3 +62,13 @@ def test_hosted_state_restores_from_private_storage(tmp_path):
         local_api.UPLOAD_STATES.clear()
         assert local_api.upload_state("user-a")["result"] == {"forecasts": [1]}
         assert local_api.upload_state("user-b")["result"] is None
+
+
+def test_disposal_preferences_are_scoped_and_validated(tmp_path):
+    with patch.object(local_api, "RUN_DIR", tmp_path), patch.object(local_api, "HOSTED", False):
+        assert local_api.load_preferences("user-a")["disposalCostRate"] == .05
+        assert local_api.save_preferences("user-a", None, .02)["configured"] is True
+        assert local_api.load_preferences("user-a")["disposalCostRate"] == .02
+        assert local_api.load_preferences("user-b")["configured"] is False
+        with pytest.raises(ValueError, match="0%, 2%, 5%, 10%"):
+            local_api.save_preferences("user-a", None, .27)

@@ -21,10 +21,7 @@ from inventory_plan import FRESHNESS_BETA as BETA, Z, initial_stock
 COST = 0.6
 
 
-ITEMS = [
-    "BANANAS", "CARROTS MINI PEELED", "CUCUMBERS",
-    "ORANGES NAVELS ALL", "POTATOES RUSSET (BULK&BAG)",
-]
+ITEMS = []
 
 
 def read_rows(path):
@@ -99,16 +96,27 @@ def pilot_stats(daily, item, days):
 
 
 def main():
+    global ITEMS
+    params = {row["item"]: row for row in read_rows(SOURCE / "results/scm_project/forecast_params.csv")}
+    if not params:
+        raise ValueError("Expected forecast parameters")
+    ITEMS = sorted({pilot_name(key) for key in params})
     info = {}
     for row in read_rows(SOURCE / "SCM_Project/forecast_share/series_info.csv"):
         item = row["path"].rsplit(" > ", 1)[-1]
         if item in ITEMS:
             info[row["series_id"]] = item
 
-    params = {row["item"]: row for row in read_rows(SOURCE / "results/scm_project/forecast_params.csv")}
-    if not params:
-        raise ValueError("Expected forecast parameters")
     decision_date = next(iter(params.values()))["decision_date"]
+    comparison = defaultdict(list)
+    for row in read_rows(SOURCE / "results/scm_project/comparison.csv"):
+        if row["e_true"] != "1.5":
+            continue
+        comparison[row["item"]].append({
+            "name": row["policy"], "elasticity": float(row["policy_elasticity"]),
+            "profit": float(row["profit_mean"]), "waste": float(row["waste_mean"]),
+            "stockout": float(row["stockout_mean"]), "discount": float(row["avg_discount_mean"]),
+        })
 
     daily = defaultdict(lambda: [0.0, 0.0, ""])
     future_quantiles = defaultdict(lambda: {"q50": 0.0, "q90": 0.0, "q95": 0.0,
@@ -142,9 +150,10 @@ def main():
     first_date = date.fromisoformat(next(values[2] for (name, day), values in daily.items() if day == first_day))
     payload = {
         "source": "SCM_Project forecast_share + results/scm_project",
-        "scope": "2006-10-12–2007-02-28 historical evaluation; five named subcommodities across source paths",
+        "scope": f"2006-10-12–2007-02-28 historical evaluation; {len(ITEMS)} subcommodities across source paths",
         "items": [{
             "id": item,
+            "category": next((row["category"] for key, row in params.items() if pilot_name(key) == item), ""),
             **pilot_stats(daily, item, days),
             "qBase": forecast_by_item[item][0],
             "qByH": forecast_by_item[item],
@@ -167,7 +176,7 @@ def main():
                  "actual": round(daily[(item, day)][1], 3) if (item, day) in daily else 0}
                 for day in range(first_day, last_day + 1)
             ],
-            "policies": [],
+            "policies": comparison.get(item, []),
         } for item in ITEMS],
     }
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)

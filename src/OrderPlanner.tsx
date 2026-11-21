@@ -8,6 +8,7 @@ export default function OrderPlanner({ item, onProduct }: { item?: Item; onProdu
   const [onHand, setOnHand] = useState("");
   const [incoming, setIncoming] = useState("");
   const plan = item?.simulation;
+  if (!plan) return <section className="spec-card spec-side-detail spec-order-detail"><small>선택한 상품</small><h2><ProductIcon name={item?.id} />{item?.id || "—"}</h2><p>예상 판매량은 있지만 유통기한을 연결하지 못해 준비 재고와 발주량을 계산하지 않았습니다.</p><button className="spec-outline" onClick={onProduct}>상품 상세 보기</button></section>;
   const current = onHand.trim() === "" ? null : Math.max(0, Math.floor(Number(onHand) || 0));
   const inbound = Math.max(0, Math.floor(Number(incoming) || 0));
   const orderQty = plan && current !== null ? Math.max(0, plan.initialStock - current - inbound) : null;
