@@ -2,5 +2,6 @@ numpy
 pandas
 scipy
 lightgbm
+scikit-learn>=1.4,<2
 pyarrow
 openpyxl

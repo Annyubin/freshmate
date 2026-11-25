@@ -7,7 +7,7 @@ from chat_guard import classify_question, fixed_reply, pilot_context, system_pro
 
 def test_chat_scope_and_neutral_decision():
     assert classify_question("이 상품의 예측 오차는?") == "analysis"
-    assert classify_question("주식 투자 종목 추천해줘") == "off_topic"
+    assert classify_question("주식 투자 종목 추천해줘") == "general"
     assert classify_question("발주를 넣어야 할까요?") == "decision"
     reply = fixed_reply("decision", {"id": "BANANAS", "qBase": 45.4,
                                       "simulation": {"initialStock": 227}})
@@ -20,7 +20,7 @@ def test_context_excludes_unneeded_history_and_prompt_is_grounded():
     facts = pilot_context({"id": "BANANAS", "qBase": 45.4, "daily": [1, 2]})
     assert "daily" not in facts
     prompt = system_prompt(facts)
-    assert "싱싱도사" in prompt and "하오체" in prompt
+    assert "싱싱도사" in prompt and "먼저 직접 답" in prompt
     assert "지어내지 마시오" in prompt
 
 
@@ -30,6 +30,9 @@ def test_introduction_and_common_questions_are_analysis_scope():
     assert classify_question("결과에 대한 분석 부탁드립ㄴ디ㅏ") == "analysis"
     assert classify_question("95% 초기재고는 어떻게 계산해?") == "analysis"
     assert classify_question("할인 정책별 이익을 설명해 줘") == "analysis"
+    assert classify_question("오늘 날씨 어때?") == "general"
+    assert classify_question("파이썬이 뭐야?") == "general"
+    assert "먼저 직접 답" in system_prompt({"available": False})
 
 
 def test_forecast_context_keeps_only_readable_relevant_values():

@@ -812,11 +812,13 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     dashboard = json.loads(dashboard_snapshot_path().read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
-                    return self.respond(503, {"error": "분석 결과 파일을 읽지 못했소. 배포된 화면 데이터를 확인해 주시오."})
+                    if kind in ("analysis", "decision"):
+                        return self.respond(503, {"error": "분석 결과 파일을 읽지 못했소. 배포된 화면 데이터를 확인해 주시오."})
+                    dashboard = {}
                 item = next((row for row in dashboard.get("items", []) if row.get("id") == context.get("item")), None)
                 if POLICY.search(question) and context.get("page") in ("home", "discounts", "chat"):
                     item = next((row for row in dashboard.get("items", []) if row.get("id") == context.get("discountItem")), item)
-                if kind not in ("analysis", "intro"):
+                if kind == "invalid":
                     return answer_response(fixed_reply(kind, None if context.get("scope") == "upload" else item))
             except (ValueError, TypeError, AttributeError):
                 return self.respond(400, {"error": "Invalid JSON"})
@@ -824,9 +826,9 @@ class Handler(BaseHTTPRequestHandler):
             backend = os.environ.get("FRESHMATE_CHAT_URL")
             try:
                 upload = UPLOAD_STATE.get("result") if context.get("scope") == "upload" else None
-                if upload is None and item is None and kind != "intro":
-                    return self.respond(422, {"error": "선택한 상품의 분석 결과를 찾지 못했소."})
                 facts = upload_context(upload) if upload is not None else pilot_context(item, question)
+                if kind == "general":
+                    facts = {"available": False}
                 facts["dataScope"] = "uploaded_result" if upload is not None else "historical_pilot"
                 if context.get("scope") == "upload" and upload is None:
                     facts["note"] = "업로드 결과가 아직 없어 기존 과거 사례 데이터를 사용한다. 답변 첫머리에 이 사실을 밝힌다."

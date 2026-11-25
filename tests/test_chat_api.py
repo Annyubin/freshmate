@@ -65,10 +65,11 @@ def test_upload_without_result_explicitly_uses_pilot():
     assert "업로드 결과가 아직 없어" in captured[0][0]["content"]
 
 
-def test_out_of_scope_does_not_call_model():
+def test_general_question_calls_model():
     captured, events, _ = run_chat("주식 투자 종목 추천해 줘")
-    assert not captured
-    assert "범위 밖" in events[0][1]["text"]
+    assert captured
+    assert "먼저 직접 답" in captured[0][0]["content"]
+    assert events[-1][0] == "done"
 
 
 def test_solar_parser_ignores_reasoning():
@@ -98,3 +99,12 @@ def test_hosted_chat_reports_missing_snapshot():
     assert not captured and not events
     assert responses[0][0] == 503
     assert "분석 결과 파일" in responses[0][1]["error"]
+
+
+def test_general_chat_works_without_snapshot():
+    with TemporaryDirectory() as directory:
+        with patch("local_api.HOSTED", True), patch("local_api.STATIC_DIR", Path(directory)):
+            captured, events, responses = run_chat("파이썬이 뭐야?")
+    assert not responses
+    assert "먼저 직접 답" in captured[0][0]["content"]
+    assert events[-1][0] == "done"
