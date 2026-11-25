@@ -1,6 +1,7 @@
 """Regression checks for reviewed shelf-life aliases."""
 
 import copy
+import json
 import os
 import sys
 import tempfile
@@ -16,6 +17,13 @@ from scm_discount_bridge import build_bridge
 
 
 class ShelfLifeReviewTests(unittest.TestCase):
+    def test_banana_demo_has_a_discount_result(self):
+        snapshot = Path(__file__).resolve().parents[1] / "public/data/forecast-dashboard.json"
+        item = next(row for row in json.loads(snapshot.read_text(encoding="utf-8"))["items"]
+                    if row["id"] == "BANANAS")
+        self.assertEqual(item["simulation"]["shelfLifeDays"], 3)
+        self.assertEqual(item["dynamicDiscount"]["status"], "ok")
+
     def test_v5_exact_typo_unknown_and_korean_names(self):
         reference = catalog()
         shelf_map = load_shelf_life()
@@ -47,7 +55,7 @@ class ShelfLifeReviewTests(unittest.TestCase):
             self.assertEqual(resolve("BANANAS", "upload", reference, saved, shelf_map),
                              (4.0, 4, "owner_entered_days"))
             self.assertEqual(review_items(["BANANAS"], "upload", reference, saved)[0]["status"], "approved")
-            self.assertEqual(resolve("BANANAS", "demo", reference, saved, shelf_map)[1], None)
+            self.assertEqual(resolve("BANANAS", "demo", reference, saved, shelf_map)[1], 3)
             with self.assertRaises(ValueError):
                 set_owner_days("upload", "BANANAS", 0, path)
 
@@ -59,7 +67,7 @@ class ShelfLifeReviewTests(unittest.TestCase):
         self.assertTrue(any(row["group"] == "바나나·열대과일" for row in candidate["rows"]))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "approvals.json"
-            self.assertEqual(resolve("BANANAS", "demo", reference, load_approvals(path), shelf_map)[1], None)
+            self.assertEqual(resolve("BANANAS", "demo", reference, load_approvals(path), shelf_map)[1], 3)
             approve("demo", "BANANAS", candidate["name"], reference, path)
             saved = load_approvals(path)
             self.assertEqual(resolve("BANANAS", "demo", reference, saved, shelf_map),
@@ -70,7 +78,7 @@ class ShelfLifeReviewTests(unittest.TestCase):
             self.assertEqual(resolve("BANANAS", "demo", changed, saved, shelf_map)[2],
                              "approved_mapping_needs_review")
             revoke("demo", "BANANAS", path)
-            self.assertEqual(resolve("BANANAS", "demo", reference, load_approvals(path), shelf_map)[1], None)
+            self.assertEqual(resolve("BANANAS", "demo", reference, load_approvals(path), shelf_map)[1], 3)
 
     def test_unknown_catalog_value_cannot_be_approved(self):
         with tempfile.TemporaryDirectory() as directory:

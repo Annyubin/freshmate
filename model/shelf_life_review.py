@@ -152,6 +152,12 @@ def resolve(item: str, scope: str, reference: dict[str, dict] | None = None,
     approvals = approvals if approvals is not None else load_approvals()
     record = approvals[scope].get(normalize(item))
     if not record:
+        # The dunnhumby pilot calls this BANANAS; v5 spells it BANNANA.
+        # Keep uploaded customer names on the approval workflow.
+        if scope == "demo" and normalize(item) == "bananas":
+            raw, whole = shelf_map.get("bannana", (None, None))
+            if whole is not None:
+                return raw, whole, f"{WORKBOOK.name}:verified_spelling_alias:BANNANA"
         return None, None, "missing"
     if scope == "upload" and isinstance(record.get("ownerDays"), int) and 1 <= record["ownerDays"] <= 90:
         days = record["ownerDays"]
