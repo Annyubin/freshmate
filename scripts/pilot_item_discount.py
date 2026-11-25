@@ -8,6 +8,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
+from panel_discount_beta import estimate_for_date
 from pilot_date import build as build_pilot_date
 
 
@@ -46,6 +47,8 @@ def calculate(date, name, snapshot_path, history_path, raw_path):
                            "price": 1.0}])
     metadata = pd.DataFrame([{"product_id": name, "commodity": commodity, "sub_commodity": name,
                               "shelf_life_days": plan["shelfLifeDays"], "cost_rate": plan.get("costRate", 0.6)}])
-    result = run_dynamic_discount_pipeline(history, future, stock, metadata)
+    beta_table = estimate_for_date(str(Path(raw_path).with_name("panel.parquet")), day,
+                                   "CHEESE" if commodity == "CHEESES" else commodity)
+    result = run_dynamic_discount_pipeline(history, future, stock, metadata, beta_table=beta_table)
     decision = json.loads(result.to_json(orient="records", force_ascii=False))[0]
     return {"id": name, "date": date, "dynamicDiscount": decision, "message": decision["message"]}

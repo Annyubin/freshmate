@@ -388,7 +388,8 @@ def main():
                                                  "shelfLifeDays": lifetime,
                                                  "shelfLifeSource": item_row["shelf_life_source"],
                                                  "stockSource": "forecast_95pct_safety"})
-        from discount_beta_pipeline import estimate_discount_betas, normalize_category, prepare_discount_history
+        from discount_beta_pipeline import normalize_category, prepare_discount_history
+        from discount_beta_adapter import estimate_discount_betas
         history_rows = []
         for part in panels:
             item_name = str(part["item"].iloc[0])

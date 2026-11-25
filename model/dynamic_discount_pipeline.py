@@ -4,8 +4,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 
-from discount_beta_pipeline import (estimate_discount_betas, normalize_category,
-                                    prepare_discount_history)
+from discount_beta_pipeline import normalize_category, prepare_discount_history
+from discount_beta_adapter import estimate_discount_betas
 from model_b_sdp import SDPDynamicMarkdown
 
 

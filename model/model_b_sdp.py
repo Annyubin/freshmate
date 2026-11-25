@@ -26,7 +26,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 from demand_curve import expand_forecast
-from discount_beta_pipeline import estimate_discount_betas, elasticity_for_sdp, prepare_discount_history
+from discount_beta_pipeline import elasticity_for_sdp, prepare_discount_history
+from discount_beta_adapter import estimate_discount_betas
 
 DISCOUNTS = (0.00, 0.05, 0.10, 0.15, 0.20, 0.30)
 
@@ -54,8 +55,8 @@ def prepare_discount_history(transactions, products):
 
 
 def fit_elasticities(history):
-    """상인의 과거 이력을 표준화한 뒤 Sub·Commodity β 표를 산출한다."""
-    return estimate_discount_betas(prepare_discount_history(history))
+    """준비된 상품·기간별 판매와 할인 이력에 제공받은 β 추정기를 적용한다."""
+    return estimate_discount_betas(history)
 
 
 @dataclass

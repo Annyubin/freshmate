@@ -9,6 +9,7 @@ import pandas as pd
 
 from inventory_plan import Z, initial_stock
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
+from panel_discount_beta import estimate_for_date
 
 LIVE_ITEMS = {"BANANAS", "CARROTS MINI PEELED", "CUCUMBERS", "ORANGES NAVELS ALL", "POTATOES RUSSET (BULK&BAG)"}
 
@@ -107,7 +108,9 @@ def build(date, snapshot_path, history_path, raw_path, include_discount=True):
                      "shelf_life_days": next(row["remaining_shelf_life"] for row in inventory if row["product_id"] == name),
                      "cost_rate": 0.6} for name in supported]
         if inventory:
-            discounts = run_dynamic_discount_pipeline(raw, pd.DataFrame(future), pd.DataFrame(inventory), pd.DataFrame(metadata))
+            beta_table = estimate_for_date(str(Path(raw_path).with_name("panel.parquet")), decision_day)
+            discounts = run_dynamic_discount_pipeline(raw, pd.DataFrame(future), pd.DataFrame(inventory),
+                                                      pd.DataFrame(metadata), beta_table=beta_table)
             by_name = {row["product_id"]: row for row in json.loads(discounts.to_json(orient="records", force_ascii=False))}
             for item in result_items:
                 item["dynamicDiscount"] = by_name.get(item["id"])

@@ -578,8 +578,9 @@ class Handler(BaseHTTPRequestHandler):
                 result = build_pilot_date(date, dashboard_snapshot_path(), path,
                                           SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet", False)
                 if urlsplit(self.path).path == "/api/pilot/discount":
-                    archive = discount_archive(str((STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-discounts.json.gz"))
-                    return self.respond(200, {"date": date, "items": archive.get(date, [])})
+                    # The old archive used the prior estimator. Historical items are
+                    # recalculated with the supplied model when selected.
+                    return self.respond(200, {"date": date, "items": []})
                 return self.respond(200, result)
             except (OSError, ValueError, KeyError) as exc:
                 return self.respond(422, {"error": str(exc)})
@@ -853,10 +854,14 @@ class Handler(BaseHTTPRequestHandler):
                         date_path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
                         dashboard = build_pilot_date(requested_date, dashboard_snapshot_path(), date_path,
                                                      SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet", False)
-                        archive = discount_archive(str((STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-discounts.json.gz"))
-                        by_name = {entry["id"]: entry["dynamicDiscount"] for entry in archive.get(requested_date, [])}
-                        dashboard = {**dashboard, "items": [
-                            {**row, "dynamicDiscount": by_name.get(row["id"])} for row in dashboard["items"]]}
+                        selected_name = context.get("discountItem") or context.get("item")
+                        if isinstance(selected_name, str) and selected_name:
+                            selected_result = calculate_pilot_item_discount(
+                                requested_date, selected_name, dashboard_snapshot_path(), date_path,
+                                SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet")
+                            dashboard = {**dashboard, "items": [
+                                {**row, "dynamicDiscount": selected_result["dynamicDiscount"] if row["id"] == selected_name else None}
+                                for row in dashboard["items"]]}
                 except (OSError, json.JSONDecodeError):
                     if kind in ("analysis", "decision"):
                         return self.respond(503, {"error": "분석 결과 파일을 읽지 못했소. 배포된 화면 데이터를 확인해 주시오."})
