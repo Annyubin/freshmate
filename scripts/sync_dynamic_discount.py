@@ -10,12 +10,8 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
 
-LIVE_DYNAMIC_ITEMS = {"BANANAS", "CARROTS MINI PEELED", "CUCUMBERS",
-                      "ORANGES NAVELS ALL", "POTATOES RUSSET (BULK&BAG)"}
-
-
 def main():
-    """예측 기준일 전 거래만 사용해 β를 추정하고 모의 초기재고를 평가한다."""
+    """모의 재고가 있는 모든 상품에 과거 거래 기반 할인 계산을 적용한다."""
     dashboard_path = HERE / "public/data/forecast-dashboard.json"
     dashboard = json.loads(dashboard_path.read_text(encoding="utf-8"))
     params = pd.read_csv(HERE / "model/results/scm_project/forecast_params.csv")
@@ -23,7 +19,8 @@ def main():
     raw = pd.read_parquet(HERE / "model/SCM_Project/data/cache/trans_prod_raw.parquet",
                           columns=["DAY", "STORE_ID", "PRODUCT_ID", "QUANTITY", "SALES_VALUE", "RETAIL_DISC",
                                    "product.COMMODITY_DESC", "product.SUB_COMMODITY_DESC"])
-    names = LIVE_DYNAMIC_ITEMS
+    names = {item["id"] for item in dashboard["items"]
+             if (item.get("simulation") or {}).get("shelfLifeDays") and item.get("qByH")}
     choices = raw.loc[raw["product.SUB_COMMODITY_DESC"].isin(names)]
     dominant = (choices.groupby(["product.SUB_COMMODITY_DESC", "product.COMMODITY_DESC"]).size()
                 .reset_index(name="count").sort_values("count", ascending=False)
