@@ -21,6 +21,7 @@ def test_context_excludes_unneeded_history_and_prompt_is_grounded():
     assert "daily" not in facts
     prompt = system_prompt(facts)
     assert "싱싱도사" in prompt and "먼저 직접 답" in prompt
+    assert "하오체" in prompt
     assert "지어내지 마시오" in prompt
 
 
