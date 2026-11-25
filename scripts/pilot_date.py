@@ -22,6 +22,12 @@ def history(path):
 
 
 @lru_cache(maxsize=1)
+def discount_archive(path):
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        return json.load(stream)
+
+
+@lru_cache(maxsize=1)
 def raw_history(path):
     raw = pd.read_parquet(path, columns=["DAY", "STORE_ID", "PRODUCT_ID", "QUANTITY", "SALES_VALUE", "RETAIL_DISC", "product.COMMODITY_DESC", "product.SUB_COMMODITY_DESC"])
     choices = raw.loc[raw["product.SUB_COMMODITY_DESC"].isin(LIVE_ITEMS)]

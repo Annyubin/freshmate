@@ -20,7 +20,7 @@ from chat_guard import classify_question, fixed_reply, pilot_context, upload_con
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
 from shelf_life_review import approve, catalog, english_name, load_approvals, review_items, revoke, normalize, set_owner_days
-from pilot_date import build as build_pilot_date, history as pilot_history
+from pilot_date import build as build_pilot_date, discount_archive, history as pilot_history
 
 
 def load_env():
@@ -560,13 +560,11 @@ class Handler(BaseHTTPRequestHandler):
             date = parse_qs(urlsplit(self.path).query).get("date", [""])[0]
             path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
             try:
-                discounts = urlsplit(self.path).path == "/api/pilot/discount"
                 result = build_pilot_date(date, dashboard_snapshot_path(), path,
-                                          SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet", discounts)
-                if discounts:
-                    return self.respond(200, {"date": date, "items": [
-                        {"id": item["id"], "dynamicDiscount": item["dynamicDiscount"]}
-                        for item in result["items"] if item["dynamicDiscount"] is not None]})
+                                          SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet", False)
+                if urlsplit(self.path).path == "/api/pilot/discount":
+                    archive = discount_archive(str((STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-discounts.json.gz"))
+                    return self.respond(200, {"date": date, "items": archive.get(date, [])})
                 return self.respond(200, result)
             except (OSError, ValueError, KeyError) as exc:
                 return self.respond(422, {"error": str(exc)})
@@ -839,7 +837,11 @@ class Handler(BaseHTTPRequestHandler):
                             and requested_date != dashboard.get("items", [{}])[0].get("decisionDate")):
                         date_path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
                         dashboard = build_pilot_date(requested_date, dashboard_snapshot_path(), date_path,
-                                                     SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet")
+                                                     SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet", False)
+                        archive = discount_archive(str((STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-discounts.json.gz"))
+                        by_name = {entry["id"]: entry["dynamicDiscount"] for entry in archive.get(requested_date, [])}
+                        dashboard = {**dashboard, "items": [
+                            {**row, "dynamicDiscount": by_name.get(row["id"])} for row in dashboard["items"]]}
                 except (OSError, json.JSONDecodeError):
                     if kind in ("analysis", "decision"):
                         return self.respond(503, {"error": "분석 결과 파일을 읽지 못했소. 배포된 화면 데이터를 확인해 주시오."})

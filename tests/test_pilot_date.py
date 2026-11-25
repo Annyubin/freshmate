@@ -1,4 +1,5 @@
 import json
+import gzip
 import sys
 from pathlib import Path
 
@@ -29,3 +30,13 @@ def test_selected_date_replaces_forecast_and_stock_without_reusing_comparison(tm
     last = pilot_date.build("2007-02-27", snapshot, history, tmp_path / "raw.parquet")["items"][0]
     assert last["qByH"] == [12]
     assert last["simulation"] is None
+
+
+def test_precomputed_discount_archive_keeps_date_specific_results(tmp_path):
+    path = tmp_path / "discounts.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as stream:
+        json.dump({"2007-02-20": [{"id": "BANANAS", "dynamicDiscount": {"status": "ok"}}],
+                   "2007-02-27": []}, stream)
+    archive = pilot_date.discount_archive(str(path))
+    assert archive["2007-02-20"][0]["dynamicDiscount"]["status"] == "ok"
+    assert archive["2007-02-27"] == []
