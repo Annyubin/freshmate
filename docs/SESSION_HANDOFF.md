@@ -37,3 +37,23 @@
 ## 참고
 - `docs/~$ 기획 및 디자인 명세서.docx` 삭제 표시는 Word 임시 잠금 파일이라 커밋하지 않아도 됨
 - 검증 명령: `python -m pytest -q`, `npm run build`
+
+## 새 β(가격탄력성) 코드를 받았을 때 교체 순서
+β 추정은 아래 세 곳에서 호출된다. 새 코드는 반환 표의 열(commodity, sub_commodity, final_beta, beta_source)을 유지하면 SDP 쪽은 손대지 않아도 된다.
+1. 추정기 교체: `model/merchant_discount_beta.py`(받은 추정기 원본) 교체 또는 새 함수 추가
+   - 열 이름 변환: `model/discount_beta_adapter.py`(업로드 경로), `model/panel_discount_beta.py`(데모 경로)
+2. 입력 전처리가 바뀌면
+   - 데모: `model/panel_discount_beta.py`의 `estimate_for_date` (현재 SCM_Project panel.parquet, 판매 0인 날 포함, 직전 할인율)
+   - 업로드: `scripts/new_data_pipeline.py`의 history_rows 생성부
+3. 데모 결과 다시 만들기
+   - `python scripts/sync_dynamic_discount.py` → `public/data/forecast-dashboard.json`, `discount-beta-table.json`
+   - `python scripts/build_pilot_discounts.py` → `public/data/pilot-discounts.json.gz` (139개 날짜, 오래 걸림)
+   - 품목별 계산 API(`/api/pilot/item-discount`)는 요청 때 계산하므로 1·2만 바뀌면 자동 반영
+4. 검증: `python -m pytest -q`, 기준일 182개 품목 오류 없음, 엑셀 값과 비교
+5. 커밋은 윈도우에서 → Render 자동 배포 → `/api/pilot/item-discount`, `/api/pilot/discount` 응답 확인
+
+## 2026-11-26 업로드 분석 메모리 (Render 무료 512MB)
+- 사이트에서 업로드 분석 시 예측 학습 직후 서버가 재시작됨(메모리 초과 추정). 원인: 서버가 데모 캐시(~450MB)를 든 채로 분석 프로그램(~240MB, pandas·scipy·statsmodels를 다시 로드)을 따로 실행
+- 수정(`scripts/local_api.py`): 분석 시작 전 데모 캐시 비우기(`release_demo_memory`), 리눅스에서는 서버를 fork해 라이브러리를 공유(`run_upload_pipeline`). 윈도우 로컬은 기존 subprocess 방식 유지
+- 측정: 서버+분석 합계 최대 약 700MB → 약 300MB, 결과는 기존 방식과 동일
+- 사이트 재확인 필요: 업로드 → 분석 완료 → 사용자 대시보드, Supabase 저장(history.csv.gz, models/)

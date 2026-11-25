@@ -333,6 +333,81 @@ def csv_header(path):
     raise ValueError("CSV 헤더를 읽을 수 없습니다.")
 
 
+def release_demo_memory():
+    """Drop cached demo data before an upload run so both fit in a 512 MB instance."""
+    import gc
+    import pilot_date
+    import pilot_item_discount
+    import panel_discount_beta
+    for cached in (pilot_item_discount.calculate, pilot_item_discount.item_commodity,
+                   pilot_item_discount.commodity_transactions, pilot_date.build, pilot_date.history,
+                   pilot_date.discount_archive, pilot_date.raw_history, panel_discount_beta.estimate_for_date):
+        cached.cache_clear()
+    gc.collect()
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
+def _forked_upload_pipeline(argv, log_path, env):
+    # Runs in a forked copy of the server: libraries already loaded by the server
+    # (pandas, scipy, statsmodels) are shared instead of loaded a second time.
+    fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    os.dup2(fd, 1)
+    os.dup2(fd, 2)
+    sys.stdout = open(1, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)
+    sys.stderr = sys.stdout
+    os.environ.update(env)
+    os.chdir(HERE)
+    sys.argv = argv
+    import new_data_pipeline
+    new_data_pipeline.main()
+
+
+def run_upload_pipeline(command, process_env, on_line):
+    """Run new_data_pipeline.py and stream its log lines; return the exit code."""
+    import multiprocessing
+    if "fork" not in multiprocessing.get_all_start_methods():
+        process = subprocess.Popen(command, cwd=HERE, env=process_env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, encoding="utf-8", errors="replace", bufsize=1)
+        assert process.stdout is not None
+        for line in process.stdout:
+            on_line(line)
+        return process.wait()
+    import time
+    release_demo_memory()
+    # command: [python, script, source, input, config, output, (--history, path)]
+    log_path = RUN_DIR / f"{Path(command[5]).name}.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    child = multiprocessing.get_context("fork").Process(
+        target=_forked_upload_pipeline,
+        args=(command[1:], str(log_path), {"PYTHONIOENCODING": "utf-8",
+              **{key: process_env[key] for key in ("FRESHMATE_SHELF_LIFE_APPROVALS",) if key in process_env}}))
+    child.start()
+    position = 0
+    def drain():
+        nonlocal position
+        if not log_path.is_file():
+            return
+        with log_path.open("r", encoding="utf-8", errors="replace") as stream:
+            stream.seek(position)
+            for line in stream:
+                if line.endswith("\n"):
+                    on_line(line)
+                    position += len(line.encode("utf-8"))
+                else:
+                    break
+    while child.is_alive():
+        drain()
+        time.sleep(0.5)
+    child.join()
+    drain()
+    return child.exitcode
+
+
 def execute_upload(upload_id, source_path, config_path, user=None, token=None):
     output = RUN_DIR / upload_id
     state = upload_state(user, token)
@@ -354,18 +429,14 @@ def execute_upload(upload_id, source_path, config_path, user=None, token=None):
         process_env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
         if user:
             process_env["FRESHMATE_SHELF_LIFE_APPROVALS"] = str(approvals_path(user))
-        process = subprocess.Popen(command, cwd=HERE, env=process_env,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, encoding="utf-8", errors="replace", bufsize=1)
-        assert process.stdout is not None
-        for line in process.stdout:
+        def on_line(line):
             with LOCK:
                 state["log"] = (state["log"] + [line.rstrip()])[-80:]
                 if line.startswith("SCM horizon"):
                     state["stage"] = "forecast"
                 if line.startswith("Simulating"):
                     state["stage"] = "simulation"
-        if process.wait() != 0:
+        if run_upload_pipeline(command, process_env, on_line) != 0:
             raise RuntimeError("새 데이터 분석이 실패했습니다. 실행 로그를 확인해 주세요.")
         result = json.loads((output / "analysis.json").read_text(encoding="utf-8"))
         if user:
