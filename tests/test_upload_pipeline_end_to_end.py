@@ -30,3 +30,11 @@ def test_upload_pipeline_produces_discount_decisions(tmp_path):
     decisions = output["discount"]["decisions"]
     assert decisions and all(row["status"] == "ok" for row in decisions)
     assert all(0 <= row["recommended_discount_percent"] <= 30 for row in decisions)
+    # The upload is shaped like the demo dashboard so the same screens can show it.
+    dashboard = output["dashboard"]
+    assert dashboard["scope"] == "user" and len(dashboard["items"]) == 3
+    for item in dashboard["items"]:
+        assert len(item["qByH"]) == 7 and item["daily"] and item["decisionDate"]
+        assert any(row["forecast"] is not None for row in item["daily"])
+        assert item["simulation"]["baseInventoryPath"][0] == item["simulation"]["initialStock"]
+    assert all("원가율" not in row["message"] for row in decisions)

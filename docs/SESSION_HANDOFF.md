@@ -57,3 +57,16 @@
 - 수정(`scripts/local_api.py`): 분석 시작 전 데모 캐시 비우기(`release_demo_memory`), 리눅스에서는 서버를 fork해 라이브러리를 공유(`run_upload_pipeline`). 윈도우 로컬은 기존 subprocess 방식 유지
 - 측정: 서버+분석 합계 최대 약 700MB → 약 300MB, 결과는 기존 방식과 동일
 - 사이트 재확인 필요: 업로드 → 분석 완료 → 사용자 대시보드, Supabase 저장(history.csv.gz, models/)
+
+## 2026-11-26 사용자용 대시보드·챗봇 분리
+- 사용자 화면: `src/SpecDashboard.tsx`를 `mode="demo" | "user"`로 공용화 (`src/main.tsx`에서 로그인 시 user 모드). 예전 `src/UserDashboard.tsx` 삭제
+  - user 모드: 데이터는 `/api/upload/status`의 `result.dashboard`, 메뉴 홈·발주·할인·상품·정확도·데이터 올리기, 날짜 선택 없음, 할인 상세에서 실제 재고·유통기한·정가로 재계산(`/api/upload/discount`)
+  - 화면 라벨은 `src/datasetMode.ts`(DatasetContext)로 데모/내 매장 구분
+- 파이프라인: `scripts/new_data_pipeline.py`의 `build_user_dashboard`가 업로드 결과를 데모와 같은 Item 형식으로 출력 (`output["dashboard"]`). 예전 결과에는 없으므로 다시 분석 필요
+- 챗봇: `scope="user"`는 로그인 사용자 본인 결과만 사용(`chat_guard.user_context`), 결과가 없으면 데모 수치를 쓰지 않고 업로드를 안내. 데모는 `scope="pilot"`
+- 할인 표시: 원가율 가정 대신 "정가 유지(0%) 대비 차이"로 표시 (`src/discountView.ts`). 추천 할인율은 원가와 무관(모든 할인율에서 원가가 같음). 데모는 정가 1 기준 상대값
+
+## 2026-11-26 샘플 파일 재생성
+- 기존 샘플은 노이즈가 작아 분산<평균 → 받은 NB2 추정기가 바나나에서 수렴 실패 → β 추정 불가
+- `scripts/make_demo_upload.py`를 음이항(감마-포아송, shape 12) 노이즈로 변경 후 재생성 → 세 품목 모두 sub β (사과 1.985, 당근 1.305, 바나나 1.680)
+- 보류: 추정기에서 NB 실패 시 포아송 대체 규칙 — β 담당자에게 상황 확인 후 결정

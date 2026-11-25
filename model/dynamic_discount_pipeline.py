@@ -157,7 +157,7 @@ def run_dynamic_discount_pipeline(historical_sales_df, future_forecast_df,
                                            for key, value in decision.value_by_discount.items()},
                      "stockout_risk_percent": round(risk, 1), "status": "ok",
                      "message": (f"정가 기준 남은 기간 예상 수요 {demand:.1f}개, 현재 재고 {inventory}개; "
-                                 f"모의 품절 위험 {risk:.1f}%입니다. 원가율 {cost_rate:.0%}는 가정입니다.")})
+                                 f"모의 품절 위험 {risk:.1f}%입니다.")})
     result = pd.DataFrame(rows)
     result.attrs["beta_table"] = local_beta_table
     return result

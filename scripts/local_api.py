@@ -15,7 +15,7 @@ from urllib.parse import quote
 from uuid import UUID, uuid4
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from chat_guard import classify_question, fixed_reply, pilot_context, upload_context, system_prompt, POLICY
+from chat_guard import classify_question, fixed_reply, pilot_context, user_context, system_prompt, POLICY
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
@@ -918,7 +918,21 @@ class Handler(BaseHTTPRequestHandler):
                 question = history[-1]["content"]
                 kind = classify_question(question, history[:-1])
                 context = body.get("context") if isinstance(body.get("context"), dict) else {}
+                # Two separate worlds: "pilot" answers only from the dunnhumby demo,
+                # "user" answers only from the signed-in account's own upload analysis.
+                user_scope = context.get("scope") in ("user", "upload")
+                user_result = None
+                if user_scope:
+                    try:
+                        chat_user = verified_user(self.headers)
+                    except PermissionError as exc:
+                        return self.respond(401, {"error": str(exc)})
+                    with LOCK:
+                        user_result = (upload_state(chat_user, self.headers.get("Authorization") if chat_user else None)
+                                       .get("result"))
                 try:
+                    if user_scope:
+                        raise LookupError
                     dashboard = json.loads(dashboard_snapshot_path().read_text(encoding="utf-8"))
                     requested_date = context.get("decisionDate")
                     if (context.get("scope") != "upload" and isinstance(requested_date, str)
@@ -934,6 +948,8 @@ class Handler(BaseHTTPRequestHandler):
                             dashboard = {**dashboard, "items": [
                                 {**row, "dynamicDiscount": selected_result["dynamicDiscount"] if row["id"] == selected_name else None}
                                 for row in dashboard["items"]]}
+                except LookupError:
+                    dashboard = (user_result or {}).get("dashboard") or {}
                 except (OSError, json.JSONDecodeError):
                     if kind in ("analysis", "decision"):
                         return self.respond(503, {"error": "분석 결과 파일을 읽지 못했소. 배포된 화면 데이터를 확인해 주시오."})
@@ -942,19 +958,22 @@ class Handler(BaseHTTPRequestHandler):
                 if POLICY.search(question) and context.get("page") in ("home", "discounts", "chat"):
                     item = next((row for row in dashboard.get("items", []) if row.get("id") == context.get("discountItem")), item)
                 if kind == "invalid":
-                    return answer_response(fixed_reply(kind, None if context.get("scope") == "upload" else item))
+                    return answer_response(fixed_reply(kind, item))
             except (ValueError, TypeError, AttributeError):
                 return self.respond(400, {"error": "Invalid JSON"})
             load_env()
             backend = os.environ.get("FRESHMATE_CHAT_URL")
             try:
-                upload = UPLOAD_STATE.get("result") if context.get("scope") == "upload" else None
-                facts = upload_context(upload) if upload is not None else pilot_context(item, question)
+                if user_scope:
+                    facts = user_context(user_result, item, question)
+                else:
+                    facts = pilot_context(item, question)
                 if kind == "general":
                     facts = {"available": False}
-                facts["dataScope"] = "uploaded_result" if upload is not None else "historical_pilot"
-                if context.get("scope") == "upload" and upload is None:
-                    facts["note"] = "업로드 결과가 아직 없어 기존 과거 사례 데이터를 사용한다. 답변 첫머리에 이 사실을 밝힌다."
+                facts["dataScope"] = "my_store_upload" if user_scope else "historical_pilot"
+                if user_scope and not user_result:
+                    facts["note"] = ("이 계정에는 아직 분석한 내 매장 자료가 없다. dunnhumby 데모 수치를 쓰지 말고, "
+                                     "'데이터 올리기'에서 판매 파일을 올려 분석하면 답할 수 있다고 안내한다.")
                 messages = [{"role": "system", "content": system_prompt(facts)}]
                 messages.append({"role": "user", "content": question})
                 if backend:

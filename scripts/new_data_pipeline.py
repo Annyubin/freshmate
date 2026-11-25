@@ -189,6 +189,64 @@ def feature_rows(panels, preprocess, calendar, active_window):
     return future, holdout, user_training, outside_calendar
 
 
+def build_user_dashboard(output, panels, holdout_predictions, config):
+    """Shape an upload analysis like the demo dashboard (public/data/forecast-dashboard.json).
+
+    One item per uploaded product (an account has one store). Past rows are the
+    store's real daily sales; `forecast` is the h=1 holdout prediction when it exists.
+    """
+    category = {"PRODUCE": "PRODUCE", "DAIRY": "DAIRY", "DAIRY DELI": "DAIRY DELI"}.get(config.get("category"), "")
+    plans = {plan["item"]: plan for plan in output.get("inventoryPlans", [])}
+    decisions = {(row["store_id"], row["product_id"]): row
+                 for row in ((output.get("discount") or {}).get("decisions") or [])}
+    items = []
+    for part in panels:
+        store, item = str(part["store"].iloc[0]), str(part["item"].iloc[0])
+        curve_rows = sorted((row for row in output["forecasts"] if row["store"] == store and row["item"] == item),
+                            key=lambda row: row["h"])
+        if not curve_rows:
+            continue
+        curve = [round(float(row["forecast"]), 3) for row in curve_rows]
+        dates = [pd.Timestamp(value).date().isoformat() for value in part["date"]]
+        actual = [float(value) for value in part["quantity"]]
+        held = {int(row["DAY"]): float(row["forecast"]) for row in holdout_predictions
+                if row["store"] == store and row["item"] == item and "DAY" in row}
+        start = max(0, len(dates) - 60)
+        daily = [{"day": index + 1, "date": dates[index], "actual": round(actual[index], 3),
+                  "forecast": round(held[index + 1], 3) if index + 1 in held else None}
+                 for index in range(start, len(dates))]
+        residuals = [actual[day - 1] - value for day, value in held.items()]
+        recent = actual[-28:]
+        sigma = float(np.std(residuals, ddof=1)) if len(residuals) >= 2 else 0.0
+        total = sum(actual[day - 1] for day in held)
+        wape = 100 * sum(abs(value) for value in residuals) / total if held and total > 0 else None
+        rmse = math.sqrt(sum(value * value for value in residuals) / len(residuals)) if residuals else 0.0
+        plan = plans.get(f"{store} / {item}")
+        simulation = None
+        if plan:
+            life = int(plan["shelfLifeDays"])
+            full = curve + [curve[-1]] * max(0, life - len(curve))
+            remaining, path = float(plan["initialStock"]), [float(plan["initialStock"])]
+            for index, demand in enumerate(full[:life]):
+                remaining = max(0.0, remaining - demand * (1 - (index / life) ** 2))
+                path.append(round(remaining, 2))
+            simulation = {"initialStock": plan["initialStock"], "shelfLifeDays": life,
+                          "shelfLifeSource": plan.get("shelfLifeSource", ""), "inventorySources": [plan.get("stockSource", "")],
+                          "safetyStock": plan["safetyStock"], "expectedDemand": plan["expectedDemand"],
+                          "baseInventoryPath": path, "discountInventoryPath": None, "costRate": 0.6}
+        decision = decisions.get((store, item))
+        items.append({"id": item, "store": store, "category": category or str(part["commodity"].iloc[-1]),
+                      "qBase": curve[0], "qByH": curve, "quantiles": None,
+                      "future": [{"date": pd.Timestamp(row["targetDate"]).date().isoformat(), "actual": 0,
+                                  "holidayWindow": ""} for row in curve_rows],
+                      "decisionDate": dates[-1], "actualMean": round(sum(recent) / len(recent), 3) if recent else 0,
+                      "sigma": round(sigma, 3), "wape": round(wape, 2) if wape is not None else None,
+                      "rmse": round(rmse, 3), "daily": daily, "policies": [],
+                      "simulation": simulation, "discountEligible": bool(simulation),
+                      "dynamicDiscount": decision})
+    return {"source": "my_store_upload", "scope": "user", "items": items}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -277,7 +335,7 @@ def main():
                         continue
                     method = selected_method[row["series_id"]]
                     holdout_predictions.append({"store": row["store"], "item": row["item"],
-                                                "actual": row["actual"],
+                                                "DAY": int(row["DAY"]), "actual": row["actual"],
                                                 "forecast": row["model"] if method == "LightGBM" else row["baseline"]})
                     evaluation_rows.append(row)
         fitted = lgb.LGBMRegressor(**params)
@@ -446,6 +504,7 @@ def main():
             record = json.loads(decision.to_json(orient="records", force_ascii=False, date_format="iso"))[0]
             record["input_source"] = "initial_stock_plan_and_latest_observed_price"
             output["discount"]["decisions"].append(record)
+    output["dashboard"] = build_user_dashboard(output, panels, holdout_predictions, config)
     # Keep source identifiers for joins and discount requests; expose English labels separately.
     from shelf_life_review import catalog, english_name
     english_reference = catalog()
@@ -459,6 +518,8 @@ def main():
             row["displayItem"] = english_name(row["item"], english_reference)
         for row in output["discount"]["decisions"]:
             row["displayItem"] = english_name(row["product_id"], english_reference)
+    for row in output["dashboard"]["items"]:
+        row["displayItem"] = english_name(row["id"], english_reference)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "analysis.json").write_text(json.dumps(output, ensure_ascii=False), encoding="utf-8")
     print(f"RESULT:{args.output / 'analysis.json'}", flush=True)

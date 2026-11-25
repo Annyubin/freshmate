@@ -60,9 +60,31 @@ def test_analysis_and_introduction_use_grounded_model_stream():
         assert "숨겨진 추론" not in str(events)
 
 
-def test_upload_without_result_explicitly_uses_pilot():
-    captured, _, _ = run_chat("이 상품의 예측 오차는?", scope="upload")
-    assert "업로드 결과가 아직 없어" in captured[0][0]["content"]
+def run_user_chat(question, result):
+    state = {"running": False, "stage": "complete", "error": None, "log": [], "result": result, "uploadId": None}
+    with patch("local_api.verified_user", lambda headers: "user-1"), \
+         patch("local_api.upload_state", lambda user, token=None: state):
+        return run_chat(question, scope="user")
+
+
+def test_user_scope_without_result_never_uses_demo_data():
+    captured, _, responses = run_user_chat("이 상품의 예측 오차는?", None)
+    assert not responses
+    prompt = captured[0][0]["content"]
+    assert "아직 분석한 내 매장 자료가 없다" in prompt
+    assert "historical_pilot" not in prompt and '"wapePercent":18.1' not in prompt
+
+
+def test_user_scope_answers_from_own_dashboard_only():
+    result = {"unit": "개", "dashboard": {"scope": "user", "items": [{
+        "id": "BANANAS", "qBase": 77.7, "qByH": [77.7] * 7, "actualMean": 70, "sigma": 5, "wape": 9.9, "rmse": 6,
+        "daily": [], "policies": [], "decisionDate": "2026-10-27",
+        "simulation": {"initialStock": 321, "shelfLifeDays": 3, "safetyStock": 10, "expectedDemand": 200}}]}}
+    captured, _, responses = run_user_chat("이 상품의 예측 오차는?", result)
+    assert not responses
+    prompt = captured[0][0]["content"]
+    assert "my_store_upload" in prompt and "77.7" in prompt
+    assert '"wapePercent":18.1' not in prompt  # demo BANANAS value must not leak in
 
 
 def test_general_question_calls_model():

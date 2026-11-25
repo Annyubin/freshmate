@@ -2,7 +2,6 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Dashboard from "./SpecDashboard";
 import AuthScreen from "./AuthScreen";
-import UserDashboard from "./UserDashboard";
 import { currentSession, signOut, type Session } from "./auth";
 import "./dashboard.css";
 import "./spec-dashboard.css";
@@ -23,8 +22,8 @@ function App() {
   const [view, setView] = useState<"loading" | "auth" | "demo" | "user">("loading");
   useEffect(() => { void currentSession().then((value) => { setSession(value); setView(value ? "user" : "auth"); }); }, []);
   if (view === "loading") return null;
-  if (view === "user" && session) return <UserDashboard session={session} onSignOut={() => { signOut(); setSession(null); setView("auth"); }} onDemo={() => setView("demo")} />;
-  if (view === "demo") return <Dashboard onLogin={() => setView(session ? "user" : "auth")} />;
+  if (view === "user" && session) return <Dashboard key="user" mode="user" session={session} onSignOut={() => { signOut(); setSession(null); setView("auth"); }} onDemo={() => setView("demo")} />;
+  if (view === "demo") return <Dashboard key="demo" onLogin={() => setView(session ? "user" : "auth")} />;
   return <AuthScreen onLogin={(value) => { setSession(value); setView("user"); }} onDemo={() => setView("demo")} />;
 }
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

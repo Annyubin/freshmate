@@ -13,7 +13,8 @@ type Job = { running: boolean; stage: string; error: string | null; log: string[
 const fields: [Field, string][] = [["date", "날짜 *"], ["item", "품목 ID *"], ["store", "매장 ID"], ["quantity", "판매값 *"], ["price", "개당 가격"], ["discount", "할인"], ["traffic", "방문량"], ["path", "분류 경로"], ["commodity", "품목 분류"]];
 const uploadLimitMb = import.meta.env.VITE_APP_HOSTED === "1" ? 5 : 250;
 
-export default function UploadAnalysis() {
+export default function UploadAnalysis({ onComplete }: { onComplete?: () => void } = {}) {
+  const wasRunning = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [mapping, setMapping] = useState<Partial<Record<Field, string>>>({});
@@ -29,6 +30,12 @@ export default function UploadAnalysis() {
 
   useEffect(() => { void authHeaders().then((headers) => fetch("/api/upload/status", { headers }))
     .then(async (response) => { if (response.ok) setJob(await response.json()); }).catch(() => undefined); }, []);
+
+  useEffect(() => {
+    // Tell the dashboard to reload once a run this page started finishes.
+    if (job?.running) wasRunning.current = true;
+    else if (wasRunning.current && job?.stage === "complete") { wasRunning.current = false; onComplete?.(); }
+  }, [job, onComplete]);
 
   useEffect(() => {
     if (!job?.running) return;
