@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
+import discount_beta_adapter as adapter
 import discount_beta_pipeline as beta
 import dynamic_discount_pipeline as pipeline
 from model_b_sdp import SDPDynamicMarkdown
@@ -20,7 +21,8 @@ def history():
             discount = [0, .1, .2, .3][i % 4]
             mean = 8 * np.exp(1.6 * -np.log1p(-discount))
             rows.append({"date": i + 1, "product_id": sub, "store_id": "A",
-                         "quantity": int(rng.poisson(mean)), "discount_rate": discount,
+                         # Over-dispersed counts (NB2), as the supplied estimator assumes.
+                         "quantity": int(rng.poisson(rng.gamma(2.0, mean / 2.0))), "discount_rate": discount,
                          "commodity": "CHEESES", "sub_commodity": sub})
     return pd.DataFrame(rows)
 
@@ -42,30 +44,14 @@ def test_mapping_discount_formula_and_cutoff():
     assert prepared.iloc[0]["discount_rate"] == pytest.approx(0.2)
 
 
-def test_beta_direct_pooling_and_commodity_fallback():
+def test_supplied_estimator_direct_pooled_and_commodity_sources():
     prepared = beta.prepare_discount_history(history())
-    table = beta.estimate_discount_betas(prepared)
+    table = adapter.estimate_discount_betas(prepared)
     sources = dict(zip(table.sub_commodity, table.beta_source))
     assert sources["DIRECT"] == "sub_direct"
     assert sources["POOLED"] == "empirical_bayes"
     assert sources["SPARSE"] == "commodity"
     assert table.final_beta.between(0, 3).all()
-
-
-def test_out_of_range_beta_uses_parent_or_unavailable(monkeypatch):
-    prepared = beta.prepare_discount_history(history())
-    def fake_fit(part):
-        if part.sub_commodity.nunique() > 1:
-            return {"raw_beta": 1.0, "se": .1, "p_value": .01,
-                    "n_obs": len(part), "n_discount": 80, "n_regular": 80}
-        return {"raw_beta": 4.0, "se": .1, "p_value": .01,
-                "n_obs": 240, "n_discount": 60, "n_regular": 180}
-    monkeypatch.setattr(beta, "_fit_negative_binomial", fake_fit)
-    row = beta.estimate_discount_betas(prepared, targets=[("CHEESE", "DIRECT")]).iloc[0]
-    assert row.beta_source == "commodity" and row.final_beta == 1.0
-    monkeypatch.setattr(beta, "_fit_negative_binomial", lambda part: {**fake_fit(part), "raw_beta": 4.0})
-    row = beta.estimate_discount_betas(prepared, targets=[("CHEESE", "DIRECT")]).iloc[0]
-    assert row.beta_source == "unavailable"
 
 
 def test_sdp_zero_stock_zero_beta_and_monotonicity():

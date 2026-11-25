@@ -1,13 +1,13 @@
-"""과거 판매·할인 이력에서 Sub Commodity별 음이항 할인 반응계수를 추정한다."""
+"""과거 판매·할인 이력을 표준 형식으로 정리하고 β 표에서 SDP용 계수를 조회한다.
+
+β 추정 자체는 제공받은 NB2 추정기(merchant_discount_beta.py)가 담당한다.
+"""
 
 from dataclasses import dataclass
 import re
 
 import numpy as np
 import pandas as pd
-from scipy import sparse
-from scipy.optimize import minimize
-from scipy.stats import norm
 
 
 ALIASES = {
@@ -113,98 +113,6 @@ def prepare_discount_history(frame, mapping=None, cutoff=None):
     daily = daily.drop(columns=["weighted_discount", "weight"])
     daily.attrs["warnings"] = ["판매가 0인 날짜가 원본에 없으면 β가 편향될 수 있습니다. 누락 날짜를 확인하세요."]
     return daily
-
-
-def _design_matrix(part):
-    """할인 변화량과 상품·주차·요일 고정 효과의 희소 설계행렬을 만든다."""
-    n = len(part)
-    columns = [sparse.csr_matrix(np.ones((n, 1))),
-               sparse.csr_matrix(part["price_change"].to_numpy(dtype=float).reshape(-1, 1))]
-    for field in ("product_id", "week", "weekday"):
-        codes, categories = pd.factorize(part[field].astype(str), sort=True)
-        if len(categories) > 1:
-            mask = codes > 0
-            columns.append(sparse.csr_matrix((np.ones(mask.sum()),
-                                               (np.arange(n)[mask], codes[mask] - 1)),
-                                              shape=(n, len(categories) - 1)))
-    return sparse.hstack(columns, format="csr")
-
-
-def _fit_negative_binomial(part):
-    """음이항 로그 연결 회귀를 적합하고 할인 계수의 표준오차·p값을 구한다."""
-    n = len(part)
-    discounted = int((part["discount_rate"] > 0).sum())
-    result = {"n_obs": n, "n_discount": discounted, "n_regular": n - discounted,
-              "raw_beta": np.nan, "se": np.nan, "p_value": np.nan}
-    if n < 20 or discounted < 3 or n - discounted < 3 or part["price_change"].nunique() < 2:
-        return result
-    X = _design_matrix(part)
-    if X.shape[1] >= n - 2:
-        return result
-    y = part["quantity"].to_numpy(dtype=float)
-    mean = max(float(y.mean()), 0.01)
-    alpha = float(np.clip((y.var() - mean) / (mean * mean), 0.01, 10))
-    ridge = np.r_[0.0, 0.0, np.full(X.shape[1] - 2, 0.05)]
-    def objective(theta):
-        eta = np.clip(X @ theta, -20, 20)
-        mu = np.exp(eta)
-        loss = np.sum((y + 1 / alpha) * np.log1p(alpha * mu) - y * eta)
-        gradient = np.asarray(X.T @ ((mu - y) / (1 + alpha * mu))).ravel()
-        return float(loss + 0.5 * np.dot(ridge * theta, theta)), gradient + ridge * theta
-    start = np.zeros(X.shape[1])
-    start[0] = np.log(mean)
-    fit = minimize(objective, start, jac=True, method="L-BFGS-B", options={"maxiter": 120, "ftol": 1e-8})
-    if not np.isfinite(fit.x[1]):
-        return result
-    mu = np.exp(np.clip(X @ fit.x, -20, 20))
-    weights = np.sqrt(mu / (1 + alpha * mu))
-    fisher = (X.multiply(weights[:, None]).T @ X.multiply(weights[:, None])).toarray()
-    fisher.flat[::len(fisher) + 1] += ridge + 1e-8
-    se = float(np.sqrt(max(np.linalg.pinv(fisher)[1, 1], 0)))
-    beta = float(fit.x[1])
-    result.update(raw_beta=beta, se=se, p_value=float(2 * norm.sf(abs(beta / se))) if se > 0 else 1.0)
-    return result
-
-
-def estimate_discount_betas(history, targets=None):
-    """Sub 직접·EB 부분 풀링·Commodity 대체 규칙으로 최종 β 표를 만든다."""
-    required = {"commodity", "sub_commodity", "quantity", "discount_rate", "price_change",
-                "product_id", "week", "weekday"}
-    if missing := required - set(history.columns):
-        raise ValueError("β 추정용 표준 이력 컬럼이 없습니다: " + ", ".join(sorted(missing)))
-    pairs = (sorted(set(targets)) if targets is not None else
-             sorted(set(zip(history["commodity"], history["sub_commodity"]))))
-    commodities = {commodity for commodity, _ in pairs}
-    commodity_fit = {name: _fit_negative_binomial(history.loc[history["commodity"] == name])
-                     for name in commodities}
-    rows = []
-    for commodity, sub in pairs:
-        part = history.loc[(history["commodity"] == commodity) & (history["sub_commodity"] == sub)]
-        sub_fit = _fit_negative_binomial(part)
-        group_fit = commodity_fit[commodity]
-        raw, se, p = sub_fit["raw_beta"], sub_fit["se"], sub_fit["p_value"]
-        prior = group_fit["raw_beta"]
-        valid_prior = np.isfinite(prior) and 0 <= prior <= 3
-        enough = sub_fit["n_obs"] >= 180 and sub_fit["n_discount"] >= 30
-        minimum = (sub_fit["n_obs"] >= 20 and sub_fit["n_discount"] >= 3
-                   and sub_fit["n_regular"] >= 3)
-        if enough and np.isfinite(p) and p < 0.05 and np.isfinite(raw) and 0 <= raw <= 3:
-            final, source, weight = raw, "sub_direct", 1.0
-        elif not enough and minimum and np.isfinite(raw) and valid_prior:
-            weight = (sub_fit["n_obs"] / (sub_fit["n_obs"] + 180)) / (1 + (se / 0.5) ** 2)
-            final, source = weight * raw + (1 - weight) * prior, "empirical_bayes"
-        elif valid_prior:
-            final, source, weight = prior, "commodity", 0.0
-        else:
-            final, source, weight = np.nan, "unavailable", np.nan
-        if not np.isfinite(final) or not 0 <= final <= 3:
-            final, source = (prior, "commodity") if valid_prior else (np.nan, "unavailable")
-        rows.append({"commodity": commodity, "sub_commodity": sub, "final_beta": final,
-                     "beta_source": source, "source": source, "raw_sub_beta": raw,
-                     "commodity_beta": prior, "sub_se": se, "sub_p_value": p,
-                     "n_obs": sub_fit["n_obs"], "n_discount": sub_fit["n_discount"],
-                     "eb_weight": weight})
-    return pd.DataFrame(rows)
 
 
 def elasticity_for_sdp(beta_table, commodity, sub_commodity):

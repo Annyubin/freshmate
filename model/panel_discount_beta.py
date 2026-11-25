@@ -10,7 +10,18 @@ from merchant_discount_beta import estimate_discount_betas as estimate_merchant_
 
 @lru_cache(maxsize=8)
 def estimate_for_date(panel_path, cutoff, commodity=None):
-    panel = pd.read_parquet(panel_path, columns=["series_id", "DAY", "qty", "disc_rate", "path", "commodity"])
+    columns = ["series_id", "DAY", "qty", "disc_rate", "path", "commodity"]
+    filters = [("DAY", "<=", cutoff)]
+    if commodity is not None:
+        # Filter while reading so a single-item request does not load every commodity.
+        raw_names = pd.read_parquet(panel_path, columns=["commodity"], read_dictionary=["commodity"])["commodity"].dropna().unique()
+        wanted = [c for c in raw_names
+                  if str(c).strip().upper().replace("CHEESES", "CHEESE") == commodity]
+        filters.append(("commodity", "in", wanted or [commodity]))
+    panel = pd.read_parquet(panel_path, columns=columns, filters=filters,
+                            read_dictionary=["series_id", "path", "commodity"])
+    for name in ("series_id", "path", "commodity"):
+        panel[name] = panel[name].astype(object)
     panel = panel.loc[panel["DAY"] <= cutoff].sort_values(["series_id", "DAY"]).copy()
     # SCM_Project has no posted price on zero-sales days. Its forecast pipeline
     # carries the last observed discount forward; use the same explicit proxy.

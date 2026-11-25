@@ -18,6 +18,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY scripts ./scripts
 COPY model ./model
 COPY --from=frontend /app/dist ./dist
-ENV FRESHMATE_HOSTED=1 PYTHONUNBUFFERED=1
+ENV FRESHMATE_HOSTED=1 PYTHONUNBUFFERED=1 MALLOC_ARENA_MAX=2 ARROW_DEFAULT_MEMORY_POOL=system
 EXPOSE 10000
 CMD ["python", "scripts/local_api.py"]

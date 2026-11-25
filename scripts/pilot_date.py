@@ -39,7 +39,7 @@ def raw_history(path):
     return raw.loc[raw["product.COMMODITY_DESC"].isin(set(dominant.values()))], dominant
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=2)
 def build(date, snapshot_path, history_path, raw_path, include_discount=True):
     dates = history(str(history_path))
     if date not in dates:

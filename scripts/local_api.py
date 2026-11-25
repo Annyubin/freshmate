@@ -575,12 +575,13 @@ class Handler(BaseHTTPRequestHandler):
             date = parse_qs(urlsplit(self.path).query).get("date", [""])[0]
             path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
             try:
+                if urlsplit(self.path).path == "/api/pilot/discount":
+                    # Precomputed by scripts/build_pilot_discounts.py with the supplied
+                    # β estimator on the SCM_Project daily panel (zero-sale days kept).
+                    archive = discount_archive(str(path.with_name("pilot-discounts.json.gz")))
+                    return self.respond(200, {"date": date, "items": archive.get(date, [])})
                 result = build_pilot_date(date, dashboard_snapshot_path(), path,
                                           SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet", False)
-                if urlsplit(self.path).path == "/api/pilot/discount":
-                    # The old archive used the prior estimator. Historical items are
-                    # recalculated with the supplied model when selected.
-                    return self.respond(200, {"date": date, "items": []})
                 return self.respond(200, result)
             except (OSError, ValueError, KeyError) as exc:
                 return self.respond(422, {"error": str(exc)})

@@ -200,19 +200,6 @@ def main():
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
     panels, selected_count, _, cumulative = daily_panel(args.input, config, args.history)
-    # Keep source identifiers for joins and discount requests; expose English labels separately.
-    from shelf_life_review import catalog, english_name
-    english_reference = catalog()
-    for row in output["forecasts"]:
-        row["displayItem"] = english_name(row["item"], english_reference)
-    for row in output["inventoryPlans"]:
-        store, _, item = row["item"].partition(" / ")
-        row["displayItem"] = f"{store} / {english_name(item, english_reference)}"
-    if output.get("discount"):
-        for row in output["discount"]["betaItems"]:
-            row["displayItem"] = english_name(row["item"], english_reference)
-        for row in output["discount"]["decisions"]:
-            row["displayItem"] = english_name(row["product_id"], english_reference)
     args.output.mkdir(parents=True, exist_ok=True)
     cumulative.to_csv(args.output / "history.csv.gz", index=False, compression="gzip")
     sys.path.insert(0, str(args.source))
@@ -396,7 +383,12 @@ def main():
             source_path = str(part["path"].iloc[-1])
             commodity = normalize_category(str(part["commodity"].iloc[-1]) or config["category"])
             sub = normalize_category(source_path.rsplit(" > ", 1)[-1] if " > " in source_path else item_name)
-            valid = part.loc[part["day_observed"] & part["discount_observed"]]
+            # Same rule as the demo panel: keep zero-sales days (the supplied NB2
+            # estimator needs them) and use the last observed discount on days
+            # without one. Only carry forward, never backfill from the future.
+            observed = part["discount"].where(part["discount_observed"])
+            proxy = observed.ffill().clip(0, 0.9)
+            valid = part.assign(discount=proxy).loc[proxy.notna()]
             for row in valid.itertuples(index=False):
                 history_rows.append({"date": row.date, "product_id": item_name,
                                      "store_id": row.store, "quantity": max(0, round(float(row.quantity))),
@@ -422,7 +414,7 @@ def main():
                                         "n_obs": 0, "n_discount": 0}
                                        for commodity, sub in sorted(set(targets))])
             warnings.append("관측된 할인율 이력이 없어 β를 추정할 수 없습니다. 할인 추천은 표시하지 않습니다.")
-        output["discount"] = {"assumption": "최종 β는 관측된 과거 할인·판매 이력에서만 추정합니다. 자동 할인 결과는 초기재고 계획·새 상품 유통기한·마지막 관측 가격을 사용한 시나리오입니다. 실제 현재 재고·남은 유통기한·정가를 입력하면 다시 계산합니다.",
+        output["discount"] = {"assumption": "최종 β는 판매 0인 날을 포함한 과거 판매 이력과 관측된 할인율로 추정하며, 할인율이 기록되지 않은 날은 직전에 관측된 할인율을 참고값으로 씁니다. 자동 할인 결과는 초기재고 계획·새 상품 유통기한·마지막 관측 가격을 사용한 시나리오입니다. 실제 현재 재고·남은 유통기한·정가를 입력하면 다시 계산합니다.",
                               "betaTable": json.loads(beta_table.to_json(orient="records", force_ascii=False)),
                               "betaItems": beta_items,
                               "decisions": []}
@@ -454,6 +446,19 @@ def main():
             record = json.loads(decision.to_json(orient="records", force_ascii=False, date_format="iso"))[0]
             record["input_source"] = "initial_stock_plan_and_latest_observed_price"
             output["discount"]["decisions"].append(record)
+    # Keep source identifiers for joins and discount requests; expose English labels separately.
+    from shelf_life_review import catalog, english_name
+    english_reference = catalog()
+    for row in output["forecasts"]:
+        row["displayItem"] = english_name(row["item"], english_reference)
+    for row in output["inventoryPlans"]:
+        store, _, item = row["item"].partition(" / ")
+        row["displayItem"] = f"{store} / {english_name(item, english_reference)}"
+    if output.get("discount"):
+        for row in output["discount"]["betaItems"]:
+            row["displayItem"] = english_name(row["item"], english_reference)
+        for row in output["discount"]["decisions"]:
+            row["displayItem"] = english_name(row["product_id"], english_reference)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "analysis.json").write_text(json.dumps(output, ensure_ascii=False), encoding="utf-8")
     print(f"RESULT:{args.output / 'analysis.json'}", flush=True)

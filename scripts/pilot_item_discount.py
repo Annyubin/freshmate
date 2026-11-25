@@ -12,10 +12,28 @@ from panel_discount_beta import estimate_for_date
 from pilot_date import build as build_pilot_date
 
 
-@lru_cache(maxsize=1)
-def transactions(path):
-    return pd.read_parquet(path, columns=["DAY", "STORE_ID", "PRODUCT_ID", "QUANTITY", "SALES_VALUE",
-                                          "RETAIL_DISC", "product.COMMODITY_DESC", "product.SUB_COMMODITY_DESC"])
+COLUMNS = ["DAY", "STORE_ID", "PRODUCT_ID", "QUANTITY", "SALES_VALUE",
+           "RETAIL_DISC", "product.COMMODITY_DESC", "product.SUB_COMMODITY_DESC"]
+TEXT_COLUMNS = ["product.COMMODITY_DESC", "product.SUB_COMMODITY_DESC"]
+
+
+@lru_cache(maxsize=256)
+def item_commodity(path, name):
+    # Read only the two label columns, then the selected commodity's rows, to stay
+    # inside the free hosting memory limit (the full table peaked above 512 MB).
+    labels = pd.read_parquet(path, columns=TEXT_COLUMNS, read_dictionary=TEXT_COLUMNS,
+                             filters=[("product.SUB_COMMODITY_DESC", "==", name)])
+    if labels.empty:
+        return None
+    return str(labels["product.COMMODITY_DESC"].astype(str).value_counts().idxmax())
+
+
+@lru_cache(maxsize=2)
+def commodity_transactions(path, commodity):
+    rows = pd.read_parquet(path, columns=COLUMNS, read_dictionary=TEXT_COLUMNS,
+                           filters=[("product.COMMODITY_DESC", "==", commodity)])
+    rows[TEXT_COLUMNS] = rows[TEXT_COLUMNS].astype(str)
+    return rows
 
 
 @lru_cache(maxsize=256)
@@ -32,13 +50,11 @@ def calculate(date, name, snapshot_path, history_path, raw_path):
     if not plan.get("shelfLifeDays"):
         return {"id": name, "date": date, "dynamicDiscount": None,
                 "message": "이 날짜에는 유통기한이나 충분한 예측 기간이 없어 할인율을 계산할 수 없습니다."}
-    raw = transactions(str(raw_path))
-    matching = raw.loc[raw["product.SUB_COMMODITY_DESC"].eq(name)]
-    if matching.empty:
+    commodity = item_commodity(str(raw_path), name)
+    if commodity is None:
         return {"id": name, "date": date, "dynamicDiscount": None,
                 "message": "이 상품의 과거 할인 거래 기록이 없습니다."}
-    commodity = matching["product.COMMODITY_DESC"].value_counts().idxmax()
-    history = raw.loc[raw["product.COMMODITY_DESC"].eq(commodity)]
+    history = commodity_transactions(str(raw_path), commodity)
     day = (pd.Timestamp(date) - pd.Timestamp("2005-03-23")).days + 1
     future = pd.DataFrame([{"date": day + horizon, "store_id": "ALL_STORES", "product_id": name, "q_base": demand}
                            for horizon, demand in enumerate(item.get("qByH") or [], start=1)])
