@@ -103,10 +103,11 @@ def prepare_discount_history(frame, mapping=None, cutoff=None):
     if data.empty:
         raise ValueError("예측 기준일 이전의 β 추정 이력이 없습니다.")
     keys = ["date", "product_id", "store_id", "commodity", "sub_commodity", "week", "weekday"]
-    data["weighted_discount"] = data["quantity"].clip(lower=1) * data["discount_rate"]
+    data["weight"] = data["quantity"].clip(lower=1)
+    data["weighted_discount"] = data["weight"] * data["discount_rate"]
     daily = data.groupby(keys, as_index=False, dropna=False).agg(
         quantity=("quantity", "sum"), weighted_discount=("weighted_discount", "sum"),
-        weight=("quantity", lambda values: values.clip(lower=1).sum()))
+        weight=("weight", "sum"))
     daily["discount_rate"] = (daily["weighted_discount"] / daily["weight"]).clip(0, 0.90)
     daily["price_change"] = -np.log1p(-daily["discount_rate"])
     daily = daily.drop(columns=["weighted_discount", "weight"])
