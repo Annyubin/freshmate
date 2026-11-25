@@ -20,6 +20,7 @@ from chat_guard import classify_question, fixed_reply, pilot_context, upload_con
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
 from shelf_life_review import approve, catalog, english_name, load_approvals, review_items, revoke, normalize, set_owner_days
+from pilot_date import build as build_pilot_date, history as pilot_history
 
 
 def load_env():
@@ -548,6 +549,27 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.path.startswith("/api/"):
             return self.serve_static()
+        if urlsplit(self.path).path == "/api/pilot/dates":
+            path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
+            try:
+                return self.respond(200, {"dates": sorted(pilot_history(str(path)))})
+            except (OSError, ValueError) as exc:
+                return self.respond(422, {"error": str(exc)})
+        if urlsplit(self.path).path in ("/api/pilot/date", "/api/pilot/discount"):
+            from urllib.parse import parse_qs
+            date = parse_qs(urlsplit(self.path).query).get("date", [""])[0]
+            path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
+            try:
+                discounts = urlsplit(self.path).path == "/api/pilot/discount"
+                result = build_pilot_date(date, dashboard_snapshot_path(), path,
+                                          SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet", discounts)
+                if discounts:
+                    return self.respond(200, {"date": date, "items": [
+                        {"id": item["id"], "dynamicDiscount": item["dynamicDiscount"]}
+                        for item in result["items"] if item["dynamicDiscount"] is not None]})
+                return self.respond(200, result)
+            except (OSError, ValueError, KeyError) as exc:
+                return self.respond(422, {"error": str(exc)})
         if self.path == "/api/version":
             return self.respond(200, {"site": "싱싱비책", "chatPersona": "singsing", "chatVersion": 3,
                                       "pipelineVersion": 3,
@@ -812,6 +834,12 @@ class Handler(BaseHTTPRequestHandler):
                 context = body.get("context") if isinstance(body.get("context"), dict) else {}
                 try:
                     dashboard = json.loads(dashboard_snapshot_path().read_text(encoding="utf-8"))
+                    requested_date = context.get("decisionDate")
+                    if (context.get("scope") != "upload" and isinstance(requested_date, str)
+                            and requested_date != dashboard.get("items", [{}])[0].get("decisionDate")):
+                        date_path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
+                        dashboard = build_pilot_date(requested_date, dashboard_snapshot_path(), date_path,
+                                                     SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet")
                 except (OSError, json.JSONDecodeError):
                     if kind in ("analysis", "decision"):
                         return self.respond(503, {"error": "분석 결과 파일을 읽지 못했소. 배포된 화면 데이터를 확인해 주시오."})

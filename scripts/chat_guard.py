@@ -72,6 +72,7 @@ def pilot_context(item, question=""):
     if focus == "intro":
         return {"available": True, "focus": "intro", "character": "싱싱도사", "site": "싱싱비책"}
     result = {"available": True, "id": item.get("id"), "focus": focus,
+              "decisionDate": item.get("decisionDate"),
               "dataScope": "dunnhumby 과거 사례의 예측 기준일 이후 모의 분석"}
     curve = item.get("qByH") or []
     if focus in ("overview", "forecast"):
