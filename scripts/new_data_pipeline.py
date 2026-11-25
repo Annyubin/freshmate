@@ -200,6 +200,19 @@ def main():
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
     panels, selected_count, _, cumulative = daily_panel(args.input, config, args.history)
+    # Keep source identifiers for joins and discount requests; expose English labels separately.
+    from shelf_life_review import catalog, english_name
+    english_reference = catalog()
+    for row in output["forecasts"]:
+        row["displayItem"] = english_name(row["item"], english_reference)
+    for row in output["inventoryPlans"]:
+        store, _, item = row["item"].partition(" / ")
+        row["displayItem"] = f"{store} / {english_name(item, english_reference)}"
+    if output.get("discount"):
+        for row in output["discount"]["betaItems"]:
+            row["displayItem"] = english_name(row["item"], english_reference)
+        for row in output["discount"]["decisions"]:
+            row["displayItem"] = english_name(row["product_id"], english_reference)
     args.output.mkdir(parents=True, exist_ok=True)
     cumulative.to_csv(args.output / "history.csv.gz", index=False, compression="gzip")
     sys.path.insert(0, str(args.source))

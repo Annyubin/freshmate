@@ -11,11 +11,30 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 
 from shelf_life import load_shelf_life
-from shelf_life_review import approve, catalog, load_approvals, resolve, revoke, set_owner_days, review_items
+from shelf_life_review import approve, catalog, english_name, load_approvals, resolve, revoke, set_owner_days, review_items
 from scm_discount_bridge import build_bridge
 
 
 class ShelfLifeReviewTests(unittest.TestCase):
+    def test_v5_exact_typo_unknown_and_korean_names(self):
+        reference = catalog()
+        shelf_map = load_shelf_life()
+        empty = {"upload": {}, "demo": {}}
+        self.assertEqual(resolve("APPLES GALA (BULK&BAG)", "upload", reference, empty, shelf_map)[1], 7)
+        self.assertEqual(resolve("BANNANA", "upload", reference, empty, shelf_map)[1], 3)
+        self.assertIsNone(resolve("BANNANNA", "upload", reference, empty, shelf_map)[1])
+        self.assertIsNone(resolve("NEW PRODUCT", "upload", reference, empty, shelf_map)[1])
+        self.assertIsNone(resolve("양파", "upload", reference, empty, shelf_map)[1])
+        self.assertEqual(english_name("양파", reference), "ONIONS")
+        self.assertEqual(english_name("APPLES GALA (BULK&BAG)", reference), "APPLES GALA (BULK&BAG)")
+
+    def test_legacy_approval_requires_review_against_v5(self):
+        reference = catalog()
+        shelf_map = load_shelf_life()
+        old = {"demo": {"bananas": {"target": "TROPICAL FRUIT - OTHER", "confirmedRawDays": 3.0}}, "upload": {}}
+        self.assertEqual(resolve("BANANAS", "demo", reference, old, shelf_map)[2],
+                         "approved_mapping_needs_review")
+
     def test_banana_can_use_owner_confirmed_days_without_claiming_catalog_match(self):
         reference = catalog()
         shelf_map = load_shelf_life()
@@ -67,7 +86,7 @@ class ShelfLifeReviewTests(unittest.TestCase):
                 _, params, _ = build_bridge(
                     root / "SCM_Project/forecast_share/forecast.csv",
                     root / "SCM_Project/forecast_share/series_info.csv",
-                    root / "SCM_Project/data/category_shelf_life_v4.xlsx")
+                    root / "SCM_Project/data/category_shelf_life_v5.xlsx")
             banana = params.loc[params.item.eq("BANANAS")].iloc[0]
             self.assertEqual((banana.shelf_life_days_raw, banana.shelf_life_days), (3.0, 3))
             self.assertEqual(banana.shelf_life_source, "approved_alias:TROPICAL FRUIT - OTHER")

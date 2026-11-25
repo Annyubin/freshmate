@@ -19,7 +19,7 @@ from chat_guard import classify_question, fixed_reply, pilot_context, upload_con
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
-from shelf_life_review import approve, catalog, load_approvals, review_items, revoke, normalize, set_owner_days
+from shelf_life_review import approve, catalog, english_name, load_approvals, review_items, revoke, normalize, set_owner_days
 
 
 def load_env():
@@ -285,6 +285,7 @@ def suggest_shelf_life(item, reference):
                            and any(row["group"] in related_groups for row in entry["rows"])),
                           key=lambda entry: (entry["rawDays"], entry["name"]))[:20] if candidate else []
     return {"candidate": candidate, "alternatives": alternatives,
+            "uncertain": candidate is None or bool(alternatives),
             "reason": reason or "적합한 후보가 없어요."}
 
 

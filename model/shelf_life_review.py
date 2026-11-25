@@ -6,8 +6,10 @@ may propose a catalog name, but it cannot provide or alter a shelf-life value.
 """
 
 import json
+import hashlib
 import math
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,6 +29,32 @@ def approval_path() -> Path:
 
 def normalize(name: str) -> str:
     return str(name).rsplit(" > ", 1)[-1].strip().casefold()
+
+
+def workbook_fingerprint(path: Path = WORKBOOK) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def english_name(name: str, reference: dict[str, dict] | None = None) -> str:
+    """Return a stable English display name without guessing a shelf life."""
+    value = str(name).rsplit(" > ", 1)[-1].strip()
+    if not re.search(r"[가-힣]", value):
+        return value
+    reference = reference if reference is not None else catalog()
+    aliases = pd.read_excel(WORKBOOK, sheet_name="SUB 통합 매핑",
+                            usecols=["COMMODITY", "원본 SUB_COMMODITY", "통합 SUB_COMMODITY"])
+    matching = aliases.loc[aliases["통합 SUB_COMMODITY"].astype(str).str.strip().eq(value)]
+    originals = sorted(set(matching["원본 SUB_COMMODITY"].dropna().astype(str).str.strip()))
+    if len(originals) == 1:
+        return originals[0]
+    commodities = sorted(set(matching["COMMODITY"].dropna().astype(str).str.strip()))
+    if len(commodities) == 1:
+        return commodities[0]
+    matches = [entry["name"] for entry in reference.values()
+               if any(row.get("group") == value for row in entry["rows"])]
+    if len(matches) == 1:
+        return matches[0]
+    return "UNMAPPED ITEM " + hashlib.sha256(value.encode("utf-8")).hexdigest()[:8].upper()
 
 
 def catalog(path: Path = WORKBOOK) -> dict[str, dict]:
@@ -83,6 +111,7 @@ def approve(scope: str, item: str, target_name: str, reference: dict[str, dict],
     data = load_approvals(path)
     record = {"item": item.strip(), "target": candidate["name"],
               "confirmedRawDays": candidate["rawDays"],
+              "workbookFingerprint": workbook_fingerprint(),
               "approvedAt": datetime.now(timezone.utc).isoformat()}
     data[scope][normalize(item)] = record
     _write_approvals(data, path)
@@ -119,7 +148,7 @@ def resolve(item: str, scope: str, reference: dict[str, dict] | None = None,
     shelf_map = shelf_map if shelf_map is not None else load_shelf_life()
     raw, whole = lookup(item, shelf_map)
     if whole is not None:
-        return raw, whole, "category_shelf_life_v4.xlsx:SUB_COMMODITY 최소 유통기한(일)"
+        return raw, whole, f"{WORKBOOK.name}:SUB_COMMODITY 최소 유통기한(일)"
     approvals = approvals if approvals is not None else load_approvals()
     record = approvals[scope].get(normalize(item))
     if not record:
@@ -129,7 +158,8 @@ def resolve(item: str, scope: str, reference: dict[str, dict] | None = None,
         return float(days), days, "owner_entered_days"
     reference = reference if reference is not None else catalog()
     candidate = reference.get(normalize(record.get("target", "")))
-    if candidate is None or candidate["rawDays"] != record.get("confirmedRawDays"):
+    if (candidate is None or candidate["rawDays"] != record.get("confirmedRawDays")
+            or record.get("workbookFingerprint") != workbook_fingerprint()):
         return None, None, "approved_mapping_needs_review"
     raw = float(candidate["rawDays"])
     return raw, math.floor(raw), f"approved_alias:{candidate['name']}"
@@ -144,7 +174,7 @@ def review_items(items: list[str], scope: str, reference: dict[str, dict] | None
     for item in sorted(set(items)):
         raw, whole, source = resolve(item, scope, reference, approvals, shelf_map)
         status = "exact" if source.startswith("category_") else "approved" if source.startswith(("approved_alias:", "owner_entered_days")) else "missing"
-        result.append({"item": item, "status": status, "rawDays": raw,
+        result.append({"item": item, "displayName": english_name(item, reference), "status": status, "rawDays": raw,
                        "wholeDays": whole, "source": source,
                        "target": source.split(":", 1)[1] if source.startswith("approved_alias:") else None})
     return result

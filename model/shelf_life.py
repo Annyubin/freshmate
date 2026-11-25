@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 
-WORKBOOK = Path(__file__).resolve().parent / "SCM_Project/data/category_shelf_life_v4.xlsx"
+WORKBOOK = Path(__file__).resolve().parent / "SCM_Project/data/category_shelf_life_v5.xlsx"
 SHEET = "category 재분류"
 KEY_COLUMN = "SUB_COMMODITY"
 VALUE_COLUMN = "유통기한(일)"
