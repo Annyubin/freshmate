@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
 from shelf_life_review import approve, catalog, english_name, load_approvals, review_items, revoke, normalize, set_owner_days
 from pilot_date import build as build_pilot_date, discount_archive, history as pilot_history
+from pilot_item_discount import calculate as calculate_pilot_item_discount
 
 
 def load_env():
@@ -549,6 +550,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.path.startswith("/api/"):
             return self.serve_static()
+        if urlsplit(self.path).path == "/api/pilot/item-discount":
+            from urllib.parse import parse_qs
+            query = parse_qs(urlsplit(self.path).query)
+            date = query.get("date", [""])[0]
+            name = query.get("item", [""])[0]
+            path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
+            if len(name) > 120 or len(date) != 10:
+                return self.respond(400, {"error": "상품과 예측 기준일을 확인해 주세요."})
+            try:
+                return self.respond(200, calculate_pilot_item_discount(
+                    date, name, dashboard_snapshot_path(), path,
+                    SOURCE / "SCM_Project/data/cache/trans_prod_raw.parquet"))
+            except (OSError, ValueError, KeyError, IndexError) as exc:
+                return self.respond(422, {"error": str(exc)})
         if urlsplit(self.path).path == "/api/pilot/dates":
             path = (STATIC_DIR if HOSTED else HERE / "public") / "data/pilot-history.json.gz"
             try:
