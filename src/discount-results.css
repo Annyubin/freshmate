@@ -29,3 +29,5 @@
 .spec-evaluation p{margin:0;color:#4a5d51;font-size:12px;line-height:1.6}
 .new-result--compact{padding:16px;border:1px solid #d7e8dc;border-radius:9px;background:#f7fcf6}
 .new-result--compact .spec-solid{width:auto;padding:10px 20px;margin-top:6px}
+/* Home cards reuse .spec-table-row as a list; the 570px table minimum widened the whole page on phones */
+.spec-home-bottom .spec-table-row{min-width:0}
