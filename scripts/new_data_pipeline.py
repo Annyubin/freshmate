@@ -235,8 +235,16 @@ def build_user_dashboard(output, panels, holdout_predictions, config):
                           "safetyStock": plan["safetyStock"], "expectedDemand": plan["expectedDemand"],
                           "baseInventoryPath": path, "discountInventoryPath": None, "costRate": 0.6}
         decision = decisions.get((store, item))
+        # Upper planning range from this item's own 14-day validation error (normal
+        # approximation, h=1 error reused for every horizon). Not a model quantile.
+        quantiles = None
+        if sigma > 0:
+            quantiles = {"q50": curve,
+                         "q90": [round(value + 1.2816 * sigma, 3) for value in curve],
+                         "q95": [round(value + 1.6449 * sigma, 3) for value in curve]}
         items.append({"id": item, "store": store, "category": category or str(part["commodity"].iloc[-1]),
-                      "qBase": curve[0], "qByH": curve, "quantiles": None,
+                      "qBase": curve[0], "qByH": curve, "quantiles": quantiles,
+                      "quantileMethod": "validation_error_normal" if quantiles else None,
                       "future": [{"date": pd.Timestamp(row["targetDate"]).date().isoformat(), "actual": 0,
                                   "holidayWindow": ""} for row in curve_rows],
                       "decisionDate": dates[-1], "actualMean": round(sum(recent) / len(recent), 3) if recent else 0,
@@ -244,7 +252,8 @@ def build_user_dashboard(output, panels, holdout_predictions, config):
                       "rmse": round(rmse, 3), "daily": daily, "policies": [],
                       "simulation": simulation, "discountEligible": bool(simulation),
                       "dynamicDiscount": decision})
-    return {"source": "my_store_upload", "scope": "user", "items": items}
+    return {"source": "my_store_upload", "scope": "user", "items": items,
+            "evaluation": output.get("evaluation"), "warnings": output.get("warnings", [])}
 
 
 def main():

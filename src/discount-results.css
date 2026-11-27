@@ -11,4 +11,21 @@
 @media (max-width:640px){.discount-recalc__inputs{grid-template-columns:1fr}}
 .spec-empty-analysis{text-align:center;padding:32px 20px}
 .spec-empty-analysis .spec-solid{width:auto;padding:10px 22px}
-.spec-top nav .spec-account{align-self:center;flex:none;color:#6b7d71;font-size:11px}
+
+/* My-store header: account controls sit on the logo row so the menu row never overflows */
+.spec-account-bar{margin-left:auto;display:flex;align-items:center;gap:12px;min-width:0}
+.spec-top__brand .spec-account-bar button{font-size:12px;font-weight:600;letter-spacing:0;color:#33443b;white-space:nowrap}
+.spec-account-bar .spec-account{color:#6b7d71;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
+@media(max-width:650px){
+  .spec-account-bar{gap:8px}
+  .spec-account-bar .spec-account{display:none}
+  .spec-top__brand .spec-date{display:none}
+  .spec-home-bottom{grid-template-columns:minmax(0,1fr)}
+  .spec-card{min-width:0}
+  .spec-table-row span,.spec-table-row strong,.spec-fineprint{white-space:normal;overflow-wrap:anywhere}
+}
+.spec-evaluation{margin-bottom:13px}
+.spec-evaluation strong{display:block;font-size:20px;margin:4px 0 6px}
+.spec-evaluation p{margin:0;color:#4a5d51;font-size:12px;line-height:1.6}
+.new-result--compact{padding:16px;border:1px solid #d7e8dc;border-radius:9px;background:#f7fcf6}
+.new-result--compact .spec-solid{width:auto;padding:10px 20px;margin-top:6px}
