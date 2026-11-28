@@ -25,8 +25,13 @@ def test_upload_pipeline_produces_discount_decisions(tmp_path):
                    cwd=ROOT, env=env, check=True, capture_output=True, timeout=600)
     output = json.loads((tmp_path / "out/analysis.json").read_text(encoding="utf-8"))
     table = output["discount"]["betaTable"]
-    # Zero-sale days are part of the estimation sample, so every series keeps all 180 days.
-    assert all(row["n_obs"] == 180 for row in table)
+    # Final rules: only days that sold (15% of rows were removed, so fewer than 180),
+    # and every item gets a positive β (own Sub β, dunnhumby item β, or Commodity β).
+    sold_days = sales.drop(sales.sample(frac=0.15, random_state=1).index).groupby("item").size()
+    assert all(0 < row["n_obs"] <= sold_days.max() for row in table)
+    assert all(0 < row["final_beta"] <= 3 for row in table)
+    assert {row["beta_source"] for row in table} <= {"sub_direct", "dunnhumby_sub", "commodity_fallback",
+                                                    "commodity_prior_fallback", "global_prior_fallback"}
     decisions = output["discount"]["decisions"]
     assert decisions and all(row["status"] == "ok" for row in decisions)
     assert all(0 <= row["recommended_discount_percent"] <= 30 for row in decisions)

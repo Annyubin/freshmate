@@ -1,7 +1,7 @@
 import { useState } from "react";
 import ProductIcon from "./ProductIcon";
 import { authHeaders } from "./auth";
-import { cleanDiscountMessage, discountRows, DISCOUNT_BASIS } from "./discountView";
+import { betaSourceLabel, cleanDiscountMessage, discountRows, DISCOUNT_BASIS } from "./discountView";
 
 type Forecast = { store: string; item: string; displayItem?: string; targetDate: string; h: number; forecast: number };
 type Plan = { item: string; initialStock: number; shelfLifeDays: number };
@@ -11,7 +11,7 @@ type Decision = { price?: number; cost_rate_assumption?: number; store_id: strin
 type Analysis = { forecasts: Forecast[]; inventoryPlans?: Plan[]; discount?: null | { betaTable: Beta[]; betaItems: Relation[]; decisions: Decision[]; assumption: string } };
 type Inputs = { stock: string; life: string; price: string };
 const fmt = (value?: number | null, digits = 2) => value == null || !Number.isFinite(value) ? "—" : new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
-const sourceName = (source?: string) => ({ sub_direct: "해당 상품의 할인 기록", empirical_bayes: "비슷한 상품 기록도 함께 사용", commodity: "같은 분류의 할인 기록", unavailable: "할인 기록 부족" }[source || ""] || "할인 기록 부족");
+const sourceName = (source?: string) => betaSourceLabel(source);
 
 export default function UploadDiscountDecisions({ uploadId, analysis }: { uploadId: string; analysis: Analysis }) {
   const [inputs, setInputs] = useState<Record<string, Inputs>>({});

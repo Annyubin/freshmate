@@ -117,3 +117,23 @@
 9. 데이터 올리기: 결과가 있으면 요약 + '내 매장 대시보드 보기' 버튼만(`UploadAnalysis compact`), 실행 로그에서 statsmodels 경고 줄 숨김
 10. 챗봇 추천 질문: user용 세트
 - 남은 것: 11(데모 챗봇 숫자 변동), 12(배포 확인 습관), 팀원 β v2 연결 결정
+
+## 2026-11-28 팀원 최종 β 코드 연결 (완료)
+- 원본: `docs/teammate_final/` (discount_beta_pipeline_final.py, model_b_sdp_final.py, 팀원 미리보기 CSV)
+- `model/beta_final.py` = 팀원 최종 β 파이프라인 원본 그대로(머리 주석 3줄만 추가, 테스트가 원본과 같은지 검사)
+- 데모: `scripts/build_final_beta_table.py`로 미리 계산(전체 기간 1회, 약 45초·2.3GB, 서버에서는 실행 안 함)
+  → `model/results/final_beta_table.csv`(125행), `model/results/final_beta_items.csv`(데모 상품명→최종 분류 연결 141개)
+  → `model/final_beta_lookup.py`가 이 표를 읽어 sync·날짜별·품목별 할인 계산에 사용. pilot-discounts.json.gz 139일 재생성
+  - 결과: 준비 재고가 있는 160개 중 140개 할인 계산, 20개는 최종 분류표에 없어 β 없음. GALA 1.532(품목군 사전값)→30%, 바나나 BANANA 0.147→0%
+- 업로드: `model/user_final_beta.py` — 매장 자료(판매 있는 날)에 최종 규칙 적용, 직접 사용 조건 미달이면 같은 이름의 dunnhumby 상품 β(`dunnhumby_sub`) 사용, 없으면 최종 규칙 fallback. 샘플 기준 메모리 약 245MB
+- SDP: 사이트 SDP(model_b_sdp.py) 유지 — 원본과 계산 동일(검증됨). β는 위 표에서 양수로 들어옴
+- 팀원 CSV와 차이: 팀원 CSV는 BANANA 행 없음·노란양파 2줄·유기농 양파 분류가 최종 코드와 다름(이전 버전 출력으로 추정) → 최종 코드 출력 사용
+- 팀원 파일 자체 테스트 4번(β=0이면 할인 없음)은 β 항상 양수 규칙 때문에 실패 — 결과 영향 없음, 팀원에게 전달 필요
+- β 출처 라벨: `src/discountView.ts` betaSourceLabel
+
+## 2026-11-28 β v3(경량)로 교체
+- 원본: `docs/teammate_v3/` (discount_beta_pipeline_v3.py, model_b_sdp_v3.py). `model/beta_final.py` = v3 원본 그대로
+- v3: 회귀에서 주차·요일 더미 제거(할인항만), 표본 부족 Sub는 회귀 생략 → 전체 데모 약 10초·약 700MB(이전 45초·2.3GB)
+- 서버 512MB라 데모는 여전히 사전 계산: build_final_beta_table.py → sync_dynamic_discount.py → build_pilot_discounts.py(약 3분)
+- 변화: 출처 바뀐 분류 4/125, 오이 1.816→0.476(2007-02-20 오이 20%→0%), 망고 1.584→0.537, 유기농 열대과일 0.337→0.834
+- 팀원 SDP v3 자체 테스트 4번(β=0) 여전히 양수 규칙과 충돌 — 결과 영향 없음

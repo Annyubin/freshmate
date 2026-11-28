@@ -339,9 +339,11 @@ def release_demo_memory():
     import pilot_date
     import pilot_item_discount
     import panel_discount_beta
+    import final_beta_lookup
     for cached in (pilot_item_discount.calculate, pilot_item_discount.item_commodity,
                    pilot_item_discount.commodity_transactions, pilot_date.build, pilot_date.history,
-                   pilot_date.discount_archive, pilot_date.raw_history, panel_discount_beta.estimate_for_date):
+                   pilot_date.discount_archive, pilot_date.raw_history, panel_discount_beta.estimate_for_date,
+                   final_beta_lookup.item_betas):
         cached.cache_clear()
     gc.collect()
     try:

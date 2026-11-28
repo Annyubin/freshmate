@@ -442,27 +442,11 @@ def main():
                                                  "shelfLifeDays": lifetime,
                                                  "shelfLifeSource": item_row["shelf_life_source"],
                                                  "stockSource": "forecast_95pct_safety"})
-        from discount_beta_pipeline import normalize_category, prepare_discount_history
-        from discount_beta_adapter import estimate_discount_betas
-        history_rows = []
-        for part in panels:
-            item_name = str(part["item"].iloc[0])
-            source_path = str(part["path"].iloc[-1])
-            commodity = normalize_category(str(part["commodity"].iloc[-1]) or config["category"])
-            sub = normalize_category(source_path.rsplit(" > ", 1)[-1] if " > " in source_path else item_name)
-            # Same rule as the demo panel: keep zero-sales days (the supplied NB2
-            # estimator needs them) and use the last observed discount on days
-            # without one. Only carry forward, never backfill from the future.
-            observed = part["discount"].where(part["discount_observed"])
-            proxy = observed.ffill().clip(0, 0.9)
-            valid = part.assign(discount=proxy).loc[proxy.notna()]
-            for row in valid.itertuples(index=False):
-                history_rows.append({"date": row.date, "product_id": item_name,
-                                     "store_id": row.store, "quantity": max(0, round(float(row.quantity))),
-                                     "discount_rate": float(row.discount),
-                                     "commodity": commodity, "sub_commodity": sub})
+        from discount_beta_pipeline import normalize_category
+        from user_final_beta import user_beta_table
         targets = []
         beta_items = []
+        relations = {}
         for part in panels:
             item_name = str(part["item"].iloc[0])
             store_name = str(part["store"].iloc[0])
@@ -470,18 +454,16 @@ def main():
             commodity = normalize_category(str(part["commodity"].iloc[-1]) or config["category"])
             sub = normalize_category(source_path.rsplit(" > ", 1)[-1] if " > " in source_path else item_name)
             targets.append((commodity, sub))
+            relations[item_name] = {"commodity": commodity, "sub_commodity": sub}
             beta_items.append({"store": store_name, "item": item_name,
                                "commodity": commodity, "sub_commodity": sub})
-        if history_rows:
-            prepared = prepare_discount_history(pd.DataFrame(history_rows))
-            beta_table = estimate_discount_betas(prepared, targets=targets)
-        else:
-            beta_table = pd.DataFrame([{"commodity": commodity, "sub_commodity": sub,
-                                        "final_beta": np.nan, "beta_source": "unavailable",
-                                        "n_obs": 0, "n_discount": 0}
-                                       for commodity, sub in sorted(set(targets))])
-            warnings.append("관측된 할인율 이력이 없어 β를 추정할 수 없습니다. 할인 추천은 표시하지 않습니다.")
-        output["discount"] = {"assumption": "최종 β는 판매 0인 날을 포함한 과거 판매 이력과 관측된 할인율로 추정하며, 할인율이 기록되지 않은 날은 직전에 관측된 할인율을 참고값으로 씁니다. 자동 할인 결과는 초기재고 계획·새 상품 유통기한·마지막 관측 가격을 사용한 시나리오입니다. 실제 현재 재고·남은 유통기한·정가를 입력하면 다시 계산합니다.",
+        # Teammate's final β rules on this store's own sales, borrowing the dunnhumby
+        # item β when the store's Sub β cannot be used directly (model/user_final_beta.py).
+        life_by_item = {plan["item"].partition(" / ")[2]: plan["shelfLifeDays"] for plan in output["inventoryPlans"]}
+        beta_table = user_beta_table(panels, relations, life_by_item)
+        if not any(part["discount_observed"].any() for part in panels):
+            warnings.append("할인 열이 없어 이 매장의 할인 반응을 추정하지 못했습니다. dunnhumby 같은 상품 또는 분류 기본값으로 계산했습니다.")
+        output["discount"] = {"assumption": "할인 반응도(β)는 팀 최종 규칙으로 이 매장의 판매가 있었던 날의 거래와 할인율에서 주차·요일 영향을 빼고 추정합니다. 이 상품의 추정치를 바로 쓸 수 없으면 dunnhumby의 같은 상품 β(없으면 분류 기본값)를 사용합니다. 자동 할인 결과는 초기재고 계획·새 상품 유통기한·마지막 관측 가격을 사용한 시나리오입니다. 실제 현재 재고·남은 유통기한·정가를 입력하면 다시 계산합니다.",
                               "betaTable": json.loads(beta_table.to_json(orient="records", force_ascii=False)),
                               "betaItems": beta_items,
                               "decisions": []}

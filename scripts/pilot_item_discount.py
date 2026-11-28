@@ -8,7 +8,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
-from panel_discount_beta import estimate_for_date
+from final_beta_lookup import beta_table_for
 from pilot_date import build as build_pilot_date
 
 
@@ -54,7 +54,8 @@ def calculate(date, name, snapshot_path, history_path, raw_path):
     if commodity is None:
         return {"id": name, "date": date, "dynamicDiscount": None,
                 "message": "이 상품의 과거 할인 거래 기록이 없습니다."}
-    history = commodity_transactions(str(raw_path), commodity)
+    # β comes from the precomputed final table, so no transaction history is loaded.
+    history = pd.DataFrame()
     day = (pd.Timestamp(date) - pd.Timestamp("2005-03-23")).days + 1
     future = pd.DataFrame([{"date": day + horizon, "store_id": "ALL_STORES", "product_id": name, "q_base": demand}
                            for horizon, demand in enumerate(item.get("qByH") or [], start=1)])
@@ -63,8 +64,7 @@ def calculate(date, name, snapshot_path, history_path, raw_path):
                            "price": 1.0}])
     metadata = pd.DataFrame([{"product_id": name, "commodity": commodity, "sub_commodity": name,
                               "shelf_life_days": plan["shelfLifeDays"], "cost_rate": plan.get("costRate", 0.6)}])
-    beta_table = estimate_for_date(str(Path(raw_path).with_name("panel.parquet")), day,
-                                   "CHEESE" if commodity == "CHEESES" else commodity)
+    beta_table = beta_table_for([(commodity, name)])
     result = run_dynamic_discount_pipeline(history, future, stock, metadata, beta_table=beta_table)
     decision = json.loads(result.to_json(orient="records", force_ascii=False))[0]
     return {"id": name, "date": date, "dynamicDiscount": decision, "message": decision["message"]}

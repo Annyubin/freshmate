@@ -9,7 +9,7 @@ import pandas as pd
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
-from panel_discount_beta import estimate_for_date
+from final_beta_lookup import beta_table_for
 
 def main():
     """모의 재고가 있는 모든 상품에 과거 거래 기반 할인 계산을 적용한다."""
@@ -43,7 +43,8 @@ def main():
         metadata.append({"product_id": name, "commodity": dominant[name],
                          "sub_commodity": name, "shelf_life_days": plan["shelfLifeDays"],
                          "cost_rate": plan.get("costRate", 0.6)})
-    beta_table = estimate_for_date(str(HERE / "model/SCM_Project/data/cache/panel.parquet"), decision_day)
+    # Teammate's final β table (precomputed by scripts/build_final_beta_table.py).
+    beta_table = beta_table_for((row["commodity"], row["sub_commodity"]) for row in metadata)
     result = run_dynamic_discount_pipeline(history, pd.DataFrame(future),
                                            pd.DataFrame(inventory), pd.DataFrame(metadata), beta_table=beta_table)
     decisions = json.loads(result.to_json(orient="records", force_ascii=False))
@@ -53,7 +54,7 @@ def main():
         item["dynamicDiscount"] = by_name.get(item["id"])
     dashboard_path.write_text(json.dumps(dashboard, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (HERE / "public/data/discount-beta-table.json").write_text(
-        json.dumps({"source": "SCM_Project daily panel through decision day; last observed discount proxy on zero-sale days",
+        json.dumps({"source": "Teammate final β v3 (model/beta_final.py, category_shelf_life_v5) precomputed in model/results/final_beta_table.csv",
                     "decisionDay": decision_day, "items": beta_rows}, ensure_ascii=False), encoding="utf-8")
     print(f"Wrote {len(decisions)} dynamic discount decisions; β available for "
           f"{sum(row['status'] == 'ok' for row in decisions)} items.")

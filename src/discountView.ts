@@ -22,3 +22,16 @@ export function cleanDiscountMessage(message?: string | null) {
 }
 
 export const DISCOUNT_BASIS = "정가 유지(0%)와 비교한 남은 기간의 모의 매출(폐기비용 차감) 차이입니다. 매입 원가는 어떤 할인율을 골라도 같아서 추천 결과에 영향을 주지 않으므로 빼고 비교했습니다.";
+
+// Where the discount response (β) came from — teammate's final rules plus older labels.
+const BETA_SOURCES: Record<string, string> = {
+  sub_direct: "이 상품의 과거 할인 기록",
+  commodity_fallback: "같은 분류 상품의 과거 할인 기록",
+  commodity_prior_fallback: "같은 분류의 사전 검증값(최근 추정이 0 이하라 대체)",
+  global_prior_fallback: "기본값(분류 정보 부족)",
+  dunnhumby_sub: "dunnhumby 같은 상품의 할인 기록",
+  empirical_bayes: "이 상품과 비슷한 상품의 과거 할인 기록",
+  commodity: "같은 분류 상품의 과거 할인 기록",
+  unavailable: "할인 기록 부족",
+};
+export const betaSourceLabel = (source?: string | null) => BETA_SOURCES[source || ""] || "할인 기록 부족";

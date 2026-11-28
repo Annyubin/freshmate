@@ -16,6 +16,7 @@ import { readChatStream } from "./chatStream";
 import StorePreferences from "./StorePreferences";
 import { authHeaders, type Session } from "./auth";
 import { DatasetContext, type DatasetMode } from "./datasetMode";
+import { betaSourceLabel } from "./discountView";
 import type { RecalculateInputs } from "./DiscountsPage";
 
 type Daily = { day: number; date: string; forecast: number | null; actual: number };
@@ -138,7 +139,7 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
   const visibleItems = items.filter((entry) => (productCategory === "전체" || (productCategory === "할인 비교" ? entry.policies.length > 0 : Boolean(entry.simulation))) && entry.id.toLocaleLowerCase().includes(productQuery.trim().toLocaleLowerCase()));
   const item = items.find((entry) => entry.id === selected) || items[0];
   const policy = item?.dynamicDiscount;
-  const discountEvidence = policy?.beta_source === "sub_direct" ? "이 상품의 과거 할인 기록" : policy?.beta_source === "empirical_bayes" ? "이 상품과 같은 분류의 할인 기록" : policy?.beta_source === "commodity" ? "같은 분류 상품의 할인 기록" : "과거 할인 기록";
+  const discountEvidence = betaSourceLabel(policy?.beta_source);
   const nextDate = item?.decisionDate || items[0]?.decisionDate;
   const dateIndex = availableDates.indexOf(nextDate || "");
   async function changeDate(date: string) {
