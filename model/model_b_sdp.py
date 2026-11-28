@@ -68,6 +68,8 @@ class SDPDecision:
     expected_value: float           # 최적 할인 시 기대 가치(남은 기간 매출 - 폐기비용)
     value_by_discount: dict         # 할인율별 기대 가치 → 대시보드 '추천 사유'
     gain_vs_no_discount: float      # 정가 유지 대비 기대 가치 증가분
+    sales_by_discount: dict = None  # 할인율별 남은 기간 기대 판매량(오늘 그 할인율, 이후 최적 정책)
+    waste_by_discount: dict = None  # 할인율별 유통기한 끝 기대 폐기량(같은 가정)
 
 
 class SDPDynamicMarkdown:
@@ -130,6 +132,10 @@ class SDPDynamicMarkdown:
         Q = np.zeros((L + 1, n_d, n_I))
         policy = np.zeros((L + 1, n_I))
         V[0] = -self.w * I_grid
+        # 같은 점화식으로 기대 판매량·기대 폐기량도 함께 계산한다(V·정책에는 영향 없음).
+        S_best, W_best = np.zeros(n_I), I_grid.astype(float)
+        S = np.zeros((L + 1, n_d, n_I))
+        W = np.zeros((L + 1, n_d, n_I))
 
         for t in range(1, L + 1):
             for k, d in enumerate(self.discounts):
@@ -141,11 +147,16 @@ class SDPDynamicMarkdown:
                 continuation = np.convolve(pmf, V[t - 1])[:n_I]
                 Q[t, k] = (unit_rev * (truncated_sales + I_grid * tail)
                            + continuation + (tail - pmf) * V[t - 1][0])
+                S[t, k] = (truncated_sales + I_grid * tail
+                           + np.convolve(pmf, S_best)[:n_I] + (tail - pmf) * S_best[0])
+                W[t, k] = np.convolve(pmf, W_best)[:n_I] + (tail - pmf) * W_best[0]
             best = np.argmax(Q[t] + 1e-9 * np.arange(n_d)[::-1, None], axis=0)  # 동률이면 낮은 할인
             policy[t] = self.discounts[best]
             V[t] = Q[t, best, I_grid]
+            S_best, W_best = S[t, best, I_grid], W[t, best, I_grid]
 
         self.V, self.Q, self.policy = V, Q, policy
+        self.S, self.W = S, W
         return self
 
     # ── 조회 ──
@@ -159,8 +170,10 @@ class SDPDynamicMarkdown:
         vals = {f"{int(d * 100)}%": round(float(self.Q[t, k, I]), 3)
                 for k, d in enumerate(self.discounts)}
         d = float(self.policy[t, I])
+        sales = {f"{int(x * 100)}%": round(float(self.S[t, k, I]), 3) for k, x in enumerate(self.discounts)}
+        waste = {f"{int(x * 100)}%": round(float(self.W[t, k, I]), 3) for k, x in enumerate(self.discounts)}
         return SDPDecision(d, int(round(d * 100)), t, I, round(float(self.V[t, I]), 3),
-                           vals, round(float(self.V[t, I] - self.Q[t, 0, I]), 3))
+                           vals, round(float(self.V[t, I] - self.Q[t, 0, I]), 3), sales, waste)
 
     def policy_fn(self):
         """시뮬레이터용 함수 policy_fn(t, I) → 할인율"""

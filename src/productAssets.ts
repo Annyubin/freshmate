@@ -16,9 +16,26 @@ const assets: [RegExp, string, string][] = [
   [/GREENS|SPINACH|LETTUCE|SALAD|샐러드/i, "leafy-greens", "채소"],
 ];
 
+// Cute per-item illustrations for items without a photo above (checked in order).
+const illustrations: [RegExp, string][] = [
+  [/ASPARAGUS/i, "asparagus"], [/AVOCADO/i, "avocado"], [/BEANS/i, "beans"], [/BERR/i, "berries"],
+  [/CAULIFLOWER WHOLE/i, "cauliflower"], [/BROCC|CAULI/i, "broccoli"], [/CABBAGE/i, "cabbage"], [/CELERY/i, "celery"],
+  [/GRAPEFRUIT/i, "grapefruit"], [/GRAPE/i, "grapes"], [/LEMON/i, "lemon"], [/LIME/i, "lime"],
+  [/TANGERINE|CLEMENTINE|CITRUS/i, "citrus"], [/HERB|BASIL|CILANT|PARSLEY|SPICE|SEASONING/i, "herbs"],
+  [/KIWI/i, "kiwi"], [/MANGO/i, "mango"], [/PAPAYA/i, "papaya"], [/TROPICAL|PINEAPPLE/i, "tropical"],
+  [/PEAR/i, "pear"], [/STONE FRUIT|PEACH|PLUM|NECTARINE|CHERR/i, "peach"], [/PEPPER/i, "pepper"],
+  [/CORN/i, "corn"], [/SQUASH|PUMPKIN/i, "squash"], [/RADISH/i, "radish"], [/GARLIC/i, "garlic"],
+  [/HONEYDEW|CANTALOUPE/i, "fruitmix"], [/FRUIT/i, "fruitmix"], [/VEGETABLE|PRODUCE/i, "vegmix"],
+  [/TORTILLA|PITA|BREAD|MEXICAN/i, "tortilla"], [/JUICE|CIDER/i, "juice"], [/PASTA|PIZZA/i, "pasta"],
+  [/DIP|SALSA|SAUCE|MARINADE/i, "dip"], [/CAKE|PUDDING|CANDY|PINTS|AEROSOL|NOVELT/i, "dessert"],
+  [/SNACK|CRACKER|NUTS/i, "snack"], [/HERRING|FISH/i, "fish"],
+];
+
 export function productPhoto(name = "", category = "") {
   const match = assets.find(([pattern]) => pattern.test(name));
   if (match) return `/category-photos/${match[1]}.png`;
+  const drawn = illustrations.find(([pattern]) => pattern.test(name));
+  if (drawn) return `/illustrations/${drawn[1]}.svg`;
   const label = `${category} ${name}`.toUpperCase();
   if (/EGG/.test(label)) return "/category-photos/eggs.png";
   if (/DELI|CHEESE|CHEESES/.test(label)) return "/category-photos/deli.png";

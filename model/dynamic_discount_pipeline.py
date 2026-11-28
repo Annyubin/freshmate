@@ -155,9 +155,11 @@ def run_dynamic_discount_pipeline(historical_sales_df, future_forecast_df,
                      "gain_vs_no_discount": decision.gain_vs_no_discount,
                      "value_by_discount": {key: round(value - cost, 3)
                                            for key, value in decision.value_by_discount.items()},
+                     "sales_by_discount": decision.sales_by_discount,
+                     "waste_by_discount": decision.waste_by_discount,
                      "stockout_risk_percent": round(risk, 1), "status": "ok",
                      "message": (f"정가 기준 남은 기간 예상 수요 {demand:.1f}개, 현재 재고 {inventory}개; "
-                                 f"모의 품절 위험 {risk:.1f}%입니다.")})
+                                 f"품절 위험 {risk:.1f}%입니다.")})
     result = pd.DataFrame(rows)
     result.attrs["beta_table"] = local_beta_table
     return result

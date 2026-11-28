@@ -15,6 +15,28 @@ def rows(path):
         yield from csv.DictReader(handle)
 
 
+def dedupe(catalog):
+    """Show each product once: same display name and same kind (group vs product) is one card.
+
+    The model keeps separate series for the same Sub Commodity name under different
+    departments/SKUs, which looked like the same product repeated. Values are never
+    summed or averaged: the series with the most units sold in the last 30 days is the
+    representative (ties: lower id), and the other series ids are kept in `variants`.
+    """
+    groups = defaultdict(list)
+    for entry in catalog:
+        groups[(entry["kind"], entry["name"])].append(entry)
+    result = []
+    for members in groups.values():
+        members.sort(key=lambda entry: (-entry["_recentSales"], entry["id"]))
+        keep = dict(members[0])
+        keep["variants"] = [entry["id"] for entry in members[1:]]
+        result.append(keep)
+    for entry in result:
+        entry.pop("_recentSales", None)
+    return sorted(result, key=lambda entry: (entry["category"], entry["name"], entry["kind"]))
+
+
 def main():
     with (ROOT / "model/results/scm_project/forecast_params.csv").open(encoding="utf-8-sig", newline="") as handle:
         decision_date = next(csv.DictReader(handle))["decision_date"]
@@ -46,11 +68,14 @@ def main():
             "forecast": [round(forecast[h], 2) if h in forecast else None for h in range(1, 8)],
             "recentWape": round(100 * error / actual, 1) if actual > 0 else None,
             "recentDays": len(past),
+            "_recentSales": actual,
         })
+    series_count = len(catalog)
+    catalog = dedupe(catalog)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(json.dumps({"asOf": decision_date, "seriesCount": len(catalog), "items": catalog},
+    OUTPUT.write_text(json.dumps({"asOf": decision_date, "seriesCount": series_count, "items": catalog},
                                  ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"Wrote {len(catalog)} series to {OUTPUT}")
+    print(f"Wrote {len(catalog)} products ({series_count} series) to {OUTPUT}")
 
 
 if __name__ == "__main__":
