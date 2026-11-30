@@ -709,7 +709,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, result)
             except (OSError, ValueError, KeyError) as exc:
                 return self.respond(422, {"error": str(exc)})
-        if self.path == "/api/time":
+        if urlsplit(self.path).path == "/api/time":
             from datetime import datetime, timedelta, timezone
             now = datetime.now(timezone(timedelta(hours=9)))  # 매장 기준 한국 시간
             return self.respond(200, {"date": now.date().isoformat(), "time": now.isoformat(timespec="seconds"),

@@ -114,3 +114,6 @@
 .discount-compare__row.is-selected{border-color:#e2864a;background:#fff6ef}
 .spec-discount-detail h3 small{font-size:10px;font-weight:500;color:#6e8174;margin-left:4px}
 @media(max-width:520px){.discount-compare__row{grid-template-columns:repeat(3,minmax(0,1fr))}.discount-compare__row strong{grid-column:1/-1}}
+.spec-calc-details{margin:6px 0 2px;font-size:11px;color:#5d7064}
+.spec-calc-details summary{cursor:pointer;font-weight:600;color:#2f6b4c}
+.spec-calc-details p{margin:6px 0 0;line-height:1.5}
