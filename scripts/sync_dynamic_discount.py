@@ -39,7 +39,7 @@ def main():
         inventory.append({"store_id": "ALL_STORES", "product_id": name,
                           "current_inventory": plan["initialStock"],
                           "remaining_shelf_life": plan["shelfLifeDays"], "price": 1.0,
-                          "inventory_source": "95pct_initial_stock_scenario"})
+                          "inventory_source": "team_initial_stock_scenario"})
         metadata.append({"product_id": name, "commodity": dominant[name],
                          "sub_commodity": name, "shelf_life_days": plan["shelfLifeDays"],
                          "cost_rate": plan.get("costRate", 0.6)})
