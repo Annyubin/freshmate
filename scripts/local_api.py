@@ -1,5 +1,6 @@
 """Local-only runner for the forecast -> SDP scenario pipeline."""
 
+import gzip
 import json
 import os
 import csv
@@ -58,6 +59,24 @@ UPLOAD_STATE = {"running": False, "stage": "ready", "error": None, "log": [], "r
 UPLOAD_STATES = {}
 HOSTED = os.environ.get("FRESHMATE_HOSTED") == "1"
 STATIC_DIR = HERE / "dist"
+
+
+IMAGE_SUFFIXES = {".webp", ".png", ".svg", ".gif", ".jpg", ".jpeg", ".ico"}
+TEXT_SUFFIXES = {".html", ".js", ".css", ".json", ".svg", ".txt", ".map"}
+_STATIC_GZIP = {}
+
+
+def static_payload(target, stat, gzip_ok):
+    """File bytes, gzip-compressed for text files when the browser accepts it (cached per file version)."""
+    content = target.read_bytes()
+    if not gzip_ok or target.suffix.lower() not in TEXT_SUFFIXES or len(content) < 1024:
+        return content, None
+    key = (str(target), stat.st_mtime_ns, stat.st_size)
+    if key not in _STATIC_GZIP:
+        if len(_STATIC_GZIP) > 64:
+            _STATIC_GZIP.clear()
+        _STATIC_GZIP[key] = gzip.compress(content, compresslevel=6)
+    return _STATIC_GZIP[key], "gzip"
 STORAGE_BUCKET = "freshmate-data"
 DISPOSAL_OPTIONS = (0.0, 0.02, 0.05, 0.10)
 
@@ -590,18 +609,50 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(404, {"error": "Not found"})
         if not target.is_file():
             target = STATIC_DIR / "index.html"
-        content = target.read_bytes()
+            relative = "index.html"
+        stat = target.stat()
+        etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+        # Bandwidth: hashed build files never change; images rarely; html/data revalidate (304 when unchanged).
+        if relative.startswith("assets/"):
+            cache = "public, max-age=31536000, immutable"
+        elif target.suffix.lower() in IMAGE_SUFFIXES:
+            cache = "public, max-age=604800"
+        else:
+            cache = "no-cache"
+        request_headers = getattr(self, "headers", None) or {}
+        if request_headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            return
+        content, encoding = static_payload(target, stat, self.accepts_gzip())
         self.send_response(200)
         self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+        self.send_header("Cache-Control", cache)
+        self.send_header("ETag", etag)
+        self.send_header("Vary", "Accept-Encoding")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
 
+    def accepts_gzip(self):
+        request_headers = getattr(self, "headers", None) or {}
+        return "gzip" in (request_headers.get("Accept-Encoding") or "").lower()
+
     def respond(self, status, body):
         encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        compress = len(encoded) > 1024 and self.accepts_gzip()
+        if compress:
+            encoded = gzip.compress(encoded, compresslevel=6)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if compress:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(encoded)))
         self.end_headers()
         self.wfile.write(encoded)

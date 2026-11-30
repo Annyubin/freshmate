@@ -90,7 +90,7 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
       if (value.items.length) setPage((current) => current === "upload" ? "home" : current);
       return value;
     }
-    const response = await fetch(`/data/forecast-dashboard.json?time=${Date.now()}`);
+    const response = await fetch("/data/forecast-dashboard.json", { cache: "no-cache" });
     if (!response.ok) throw new Error("분석 결과를 불러오지 못했어요.");
     const value: DashboardData = await response.json();
     if (!Array.isArray(value.items)) throw new Error("분석 결과 형식이 올바르지 않아요.");
@@ -117,7 +117,7 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
     const sync = () => { void fetch(`/api/time?t=${Date.now()}`).then((response) => response.ok ? response.json() : null)
       .then((value: { date?: string } | null) => { if (alive && value?.date) setToday(value.date); }).catch(() => undefined); };
     sync();
-    const timer = window.setInterval(sync, 60_000);
+    const timer = window.setInterval(sync, 600_000);
     const onFocus = () => sync();
     window.addEventListener("focus", onFocus);
     return () => { alive = false; window.clearInterval(timer); window.removeEventListener("focus", onFocus); };
@@ -182,7 +182,7 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
     finally { setAnswering(false); }
   }
 
-  return <DatasetContext.Provider value={{ mode, label: userMode ? "내 매장 업로드 자료" : "데모 과거 사례", today }}><div className="spec-app"><header className="spec-top"><div className="spec-top__brand"><button className="spec-brand-logo" onClick={() => go("home")} aria-label="싱싱비책 홈으로"><span className="spec-brand-logo__crop"><img src="/logo.png" alt="싱싱비책" /></span></button><span className="spec-date">{userMode ? `내 매장 분석 · 오늘 ${todayLabel(today)}` : `데모 · 오늘 ${todayLabel(today)}`}</span>{userMode && <div className="spec-account-bar">{session?.user.email && <span className="spec-account">{session.user.email}</span>}<button onClick={onDemo}>데모</button><button onClick={onSignOut}>로그아웃</button></div>}</div><nav aria-label="주 메뉴">{nav.filter(([key]) => userMode ? key !== "catalog" : key !== "upload").map(([key, title]) => <button key={key} className={page === key ? "active" : ""} onClick={() => go(key)}>{userMode && key === "upload" ? "데이터 올리기" : title}</button>)}{!userMode && <button onClick={onLogin}>내 매장 로그인</button>}</nav></header>
+  return <DatasetContext.Provider value={{ mode, label: userMode ? "내 매장 업로드 자료" : "데모 과거 사례", today }}><div className="spec-app"><header className="spec-top"><div className="spec-top__brand"><button className="spec-brand-logo" onClick={() => go("home")} aria-label="싱싱비책 홈으로"><span className="spec-brand-logo__crop"><img src="/logo.webp" alt="싱싱비책" /></span></button><span className="spec-date">{userMode ? `내 매장 분석 · 오늘 ${todayLabel(today)}` : `데모 · 오늘 ${todayLabel(today)}`}</span>{userMode && <div className="spec-account-bar">{session?.user.email && <span className="spec-account">{session.user.email}</span>}<button onClick={onDemo}>데모</button><button onClick={onSignOut}>로그아웃</button></div>}</div><nav aria-label="주 메뉴">{nav.filter(([key]) => userMode ? key !== "catalog" : key !== "upload").map(([key, title]) => <button key={key} className={page === key ? "active" : ""} onClick={() => go(key)}>{userMode && key === "upload" ? "데이터 올리기" : title}</button>)}{!userMode && <button onClick={onLogin}>내 매장 로그인</button>}</nav></header>
     <main className="spec-main">
       {!userMode && page !== "upload" && page !== "chat" && <div className="spec-date-picker"><span>예측 기준일</span><button disabled={dateLoading || dateIndex <= 0} onClick={() => void changeDate(availableDates[dateIndex - 1])} aria-label="이전 예측 기준일">← 이전</button><select aria-label="예측 기준일 선택" value={dateIndex >= 0 ? nextDate : ""} disabled={dateLoading || !availableDates.length} onChange={(event) => void changeDate(event.target.value)}>{dateIndex < 0 && <option value="">날짜 불러오는 중</option>}{availableDates.map((date) => <option key={date} value={date}>{date}</option>)}</select><button disabled={dateLoading || dateIndex < 0 || dateIndex >= availableDates.length - 1} onClick={() => void changeDate(availableDates[dateIndex + 1])} aria-label="다음 예측 기준일">다음 →</button><small>{dateLoading ? "해당 날짜의 예측·발주 결과 불러오는 중…" : discountLoading ? "해당 날짜의 할인 결과 불러오는 중…" : `선택한 날 기준 앞으로 ${item?.qByH?.length || 0}일 예측 · 관측 기간 끝에서는 기간이 짧아집니다.`}</small></div>}
       {userMode && !items.length && page !== "upload" && page !== "chat" && <section className="spec-card spec-empty-analysis"><h2>아직 분석한 내 매장 자료가 없어요</h2><p>판매 파일을 올려 분석하면 이 화면이 내 매장 결과로 채워집니다.</p><button className="spec-solid" onClick={() => go("upload")}>데이터 올리기</button></section>}

@@ -4,10 +4,10 @@ import { productPhoto } from "./productAssets";
 type CatalogItem = { id: string; name: string; path: string; category: string; commodity: string; kind: "group" | "product"; productId: string | null; forecast: (number | null)[]; recentWape: number | null; recentDays: number; variants?: string[] };
 type Catalog = { asOf: string; seriesCount: number; items: CatalogItem[] };
 const categories: Record<string, { label: string; image: string }> = {
-  PRODUCE: { label: "과일·채소", image: "/category-photos/produce.png" },
-  DAIRY: { label: "우유·유제품", image: "/category-photos/dairy.png" },
-  EGGS: { label: "달걀", image: "/category-photos/eggs.png" },
-  DELI: { label: "치즈·델리", image: "/category-photos/deli.png" },
+  PRODUCE: { label: "과일·채소", image: "/category-photos/produce.webp" },
+  DAIRY: { label: "우유·유제품", image: "/category-photos/dairy.webp" },
+  EGGS: { label: "달걀", image: "/category-photos/eggs.webp" },
+  DELI: { label: "치즈·델리", image: "/category-photos/deli.webp" },
 };
 const fmt = (value: number | null) => value == null ? "—" : new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 }).format(value);
 

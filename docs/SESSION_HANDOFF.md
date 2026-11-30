@@ -148,3 +148,9 @@
 - 정확도: '최근 7일 예측량'(직전 7일 예측 합계), 업로드는 검증 오차가 있을 때만 오차율 카드 표시
 - 전체 상품: `scripts/build_product_catalog.py` dedupe — (유형, 이름) 같은 시계열은 최근 30일 판매 최다 1개만, 나머지 id는 `variants` (829 → 288)
 - '모의' 문구 제거(화면·챗봇 프롬프트·할인 메시지), 'dunnhumby 데모' → '데모'
+
+## 2026-11-30 Render 대역폭(Hobby 5GB/월) 절감
+- 이미지: `scripts/optimize_images.py` → category-photos·characters를 WebP로(장당 약 1.5MB → 3~10KB, 캐릭터 GIF 3MB → 296KB). 원본은 `assets_src/`(배포 안 됨). 로고 logo.webp(11KB), 파비콘 favicon.png(5KB)
+- 서버(`scripts/local_api.py` serve_static): /assets/* 1년 캐시(immutable), 이미지 7일 캐시, html·/data는 no-cache + ETag(변경 없으면 304, 0바이트). 텍스트 파일·API JSON gzip 압축(대시보드 JSON 2MB → 255KB, JS 312KB → 96KB)
+- 화면: forecast-dashboard.json 캐시 무시 파라미터 제거, /api/time 확인 주기 10분 + 창 포커스
+- 첫 방문 전송량 추정: 약 14MB → 약 0.7MB, 재방문은 대부분 304(추정치, 배포 후 Render Metrics로 확인)

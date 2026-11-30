@@ -1,9 +1,9 @@
 type Variant = "main" | "thinking" | "done";
 
 const images: Record<Variant, string> = {
-  main: "/characters/singsing-main.gif",
-  thinking: "/characters/singsing-thinking.png",
-  done: "/characters/singsing-done.png",
+  main: "/characters/singsing-main.webp",
+  thinking: "/characters/singsing-thinking.webp",
+  done: "/characters/singsing-done.webp",
 };
 
 export default function SingsingCharacter({ variant = "main", className = "" }: { variant?: Variant; className?: string }) {
