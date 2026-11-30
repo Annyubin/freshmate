@@ -233,7 +233,9 @@ def build_user_dashboard(output, panels, holdout_predictions, config):
             simulation = {"initialStock": plan["initialStock"], "shelfLifeDays": life,
                           "shelfLifeSource": plan.get("shelfLifeSource", ""), "inventorySources": [plan.get("stockSource", "")],
                           "safetyStock": plan["safetyStock"], "expectedDemand": plan["expectedDemand"],
-                          "baseInventoryPath": path, "discountInventoryPath": None, "costRate": 0.6}
+                          "baseInventoryPath": path, "discountInventoryPath": None, "costRate": 0.6,
+                          **{key: plan[key] for key in ("windowDays", "blockMean", "blockStd", "safetyK", "historyDays")
+                             if key in plan}}
         decision = decisions.get((store, item))
         # Upper planning range from this item's own 14-day validation error (normal
         # approximation, h=1 error reused for every horizon). Not a model quantile.
@@ -382,7 +384,7 @@ def main():
     else:
         warnings.append("이력이 짧아 독립된 마지막 14일 예측 오차율을 계산하지 못했습니다. 예측을 참고용으로만 사용해 주세요.")
     if config.get("runDiscount", True):
-        from inventory_plan import Z, freshness, initial_stock
+        import team_initial_stock as tis
         from demand_curve import expand_forecast
         from shelf_life import load_shelf_life
         from shelf_life_review import catalog, load_approvals, resolve
@@ -424,24 +426,35 @@ def main():
                          "sigma_e": float(np.std(residuals, ddof=1))})
         if rows:
             enriched = pd.DataFrame(rows)
+            # Teammate initial stock (초기재고/): this store's own sales history, W-day blocks + k·σ,
+            # k picked from this store's history with the site's margin/cost assumption (40/60).
+            lives = {row["item"]: int(row["shelf_life_days"]) for row in rows if not pd.isna(row["shelf_life_days"])}
+            first_date = min(pd.to_datetime(part["date"]).min() for part in panels)
+            sales = pd.concat([pd.DataFrame({"item": f"{part['store'].iloc[0]} / {part['item'].iloc[0]}",
+                                             "DAY": (pd.to_datetime(part["date"]) - first_date).dt.days + 1,
+                                             "quantity": part["quantity"].astype(float)}) for part in panels],
+                              ignore_index=True)
+            _open_days, store_series = tis.prepare(sales)
+            prod = tis.product_table({name: life for name, life in lives.items() if name in store_series})
+            try:
+                k_choice = tis.select_k({name: store_series[name] for name in prod["_key"]}, prod)
+            except Exception:  # very short or flat history: no safety factor
+                k_choice = {"global_k": 0.0, "by_window": {}}
+                warnings.append("판매 이력이 짧아 안전재고 계수 k를 고르지 못해 k=0(평균 판매량만)으로 초기재고를 계산했어요.")
+            store_plans = tis.stocks({name: store_series[name] for name in prod["_key"]}, prod, k_choice) if len(prod) else {}
             for item_row in enriched.to_dict(orient="records"):
                 if pd.isna(item_row["shelf_life_days"]):
                     warnings.append(f"{item_row['item']}: 유통기한(일) 매핑이 없어 할인 실험을 생략했어요. 수요예측은 유지됩니다.")
                     continue
                 lifetime = int(item_row["shelf_life_days"])
-                curve = expand_forecast([item_row[f"q_h{h}"] for h in range(1, 8)], lifetime)
-                stock = initial_stock(curve, float(item_row["sigma_e"]), lifetime)
-                safety = Z * float(item_row["sigma_e"]) * math.sqrt(lifetime)
-                expected = sum(curve[lifetime - day] * freshness(day, lifetime)
-                               for day in range(1, lifetime + 1))
-                item_row["initial_stock"] = stock
-                item_row["initial_stock_source"] = "forecast_95pct_safety"
-                output["inventoryPlans"].append({"item": item_row["item"], "initialStock": stock,
-                                                 "expectedDemand": round(expected, 2),
-                                                 "safetyStock": round(safety, 2),
-                                                 "shelfLifeDays": lifetime,
-                                                 "shelfLifeSource": item_row["shelf_life_source"],
-                                                 "stockSource": "forecast_95pct_safety"})
+                plan = store_plans.get(item_row["item"])
+                if not plan or plan["initialStock"] <= 0:
+                    warnings.append(f"{item_row['item']}: 최근 판매가 없어 초기재고를 계산하지 못했어요.")
+                    continue
+                item_row["initial_stock"] = plan["initialStock"]
+                item_row["initial_stock_source"] = "team_initial_stock"
+                output["inventoryPlans"].append({"item": item_row["item"], **plan, "shelfLifeDays": lifetime,
+                                                 "shelfLifeSource": item_row["shelf_life_source"]})
         from discount_beta_pipeline import normalize_category
         from user_final_beta import user_beta_table
         targets = []

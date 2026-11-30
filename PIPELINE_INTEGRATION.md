@@ -18,7 +18,7 @@ python scripts/sync_forecast.py model
 python scripts/sync_dynamic_discount.py
 ```
 
-화면의 **사례 체험**은 dunnhumby 과거 거래와 `SCM_Project/finalmodel.py` 예측을 사용한다. `scm_discount_bridge.py`는 미래 일별 기본 수요와 과거 예측 오차를 정리한다. `inventory_plan.py`는 신선도 조정 예상 수요에 `1.65 × 오차 표준편차 × √유통기한`을 더해 **95% 초기재고 계획**을 만든다. 이는 매장의 실제 보유 재고가 아니다. `sync_dynamic_discount.py`는 예측 기준일 이전 거래만으로 β를 추정하고 이 계획 재고를 넣어 할인 **시나리오**를 계산한다. 정가는 원화가 아닌 가격 지수 1, 원가율은 미입력 시 60% 가정이다. 결과는 `public/data/forecast-dashboard.json`에 기록된다.
+화면의 **사례 체험**은 dunnhumby 과거 거래와 `SCM_Project/finalmodel.py` 예측을 사용한다. `scm_discount_bridge.py`는 미래 일별 기본 수요와 과거 예측 오차를 정리한다. `team_initial_stock.py`는 팀 초기재고 규칙(최근 W일 판매합 평균 + k × 표준편차, W = min(유통기한, 7))으로 **초기재고 계획**을 만든다. 이는 매장의 실제 보유 재고가 아니다. `sync_dynamic_discount.py`는 예측 기준일 이전 거래만으로 β를 추정하고 이 계획 재고를 넣어 할인 **시나리오**를 계산한다. 정가는 원화가 아닌 가격 지수 1, 원가율은 미입력 시 60% 가정이다. 결과는 `public/data/forecast-dashboard.json`에 기록된다.
 
 **내 데이터로 예측하기**는 `upload_adapter.py`의 컬럼 매핑을 확인한 뒤 `new_data_pipeline.py`가 일별 패널과 1~7일 예측, 과거 오차, 초기재고 계획, 할인 β를 만든다. `model/discount_beta_pipeline.py`는 상품·주차·요일 효과가 포함된 음이항 회귀를 사용한다. 충분하고 유의한 Sub β는 직접 쓰고, 최소 표본만 충족하면 Empirical-Bayes 부분 풀링을 하며, 그 밖에는 Commodity β를 사용한다. 둘 다 추정 불가하면 추천을 내지 않는다. 할인 없는 날짜와 판매 0일을 함께 기록해야 추정 품질이 좋아진다. 업로드 이력에 할인 관측이 없으면 β 추정 불가로 표시된다.
 

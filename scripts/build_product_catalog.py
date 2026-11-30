@@ -34,7 +34,8 @@ def dedupe(catalog):
         result.append(keep)
     for entry in result:
         entry.pop("_recentSales", None)
-    return sorted(result, key=lambda entry: (entry["category"], entry["name"], entry["kind"]))
+    # Best sellers first: tomorrow's forecast, highest first (missing forecasts last).
+    return sorted(result, key=lambda entry: (-(entry["forecast"][0] or -1), entry["name"], entry["kind"]))
 
 
 def main():

@@ -8,13 +8,11 @@ import "./spec-dashboard.css";
 import "./product-detail.css";
 import "./pilot-pipeline-tools.css";
 import "./analysis-extensions.css";
-import "./historical-evaluation.css";
 import "./fresh-palette.css";
 import "./product-catalog.css";
 import "./product-catalog-page.css";
 import "./auth.css";
 import "./store-preferences.css";
-import "./term-guide.css";
 import "./discount-results.css";
 
 function App() {

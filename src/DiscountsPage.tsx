@@ -35,7 +35,7 @@ export default function DiscountsPage({ items, selected, onSelect, onProduct, lo
   const [lookup, setLookup] = useState<{ key: string; result: DynamicDiscount | null; message: string } | null>(null);
   const [looking, setLooking] = useState(false);
   const hasCalculatedResults = items.some((entry) => entry.dynamicDiscount);
-  const available = items.filter((entry) => entry.dynamicDiscount?.status === "ok" || (!hasCalculatedResults && entry.simulation));
+  const available = items.filter((entry) => entry.dynamicDiscount?.status === "ok" || (!hasCalculatedResults && entry.simulation)).sort((a, b) => b.qBase - a.qBase);
   const visible = available.filter((entry) => entry.id.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const item = visible.find((entry) => entry.id === selected) || visible[0];
   const key = `${item?.decisionDate || ""}/${item?.id || ""}`;

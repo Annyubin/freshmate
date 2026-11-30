@@ -17,7 +17,8 @@ HERE = Path(__file__).resolve().parents[1]
 SOURCE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / "model"
 OUTPUT = HERE / "public/data/forecast-dashboard.json"
 sys.path.insert(0, str(SOURCE))
-from inventory_plan import FRESHNESS_BETA as BETA, Z, initial_stock
+BETA = 2.0  # freshness decay exponent, same default as the SDP (model_b_sdp.py freshness_beta)
+import team_initial_stock as tis
 COST = 0.6
 
 
@@ -47,7 +48,7 @@ def projected_inventory(curve, initial_stock, shelf_life):
 
 
 def simulation_inputs(params):
-    """상품별 95% 초기재고 계획을 화면 데이터에 넣는다."""
+    """상품별 초기재고 계획(팀 초기재고 규칙)을 화면 데이터에 넣는다."""
     result = {}
     rules = sorted(read_rows(HERE / "초기재고/shelf_life_rules.csv"),
                    key=lambda row: int(row["priority"]))
@@ -66,19 +67,22 @@ def simulation_inputs(params):
         else:
             continue
         curve = [float(parameter[f"q_h{h}"]) for h in range(1, 8)]
-        full_curve = curve + [curve[-1]] * max(0, life - 7)
-        sigma = float(parameter["sigma_e"])
-        stock = initial_stock(curve, sigma, life)
-        result[name] = {"initialStock": stock, "shelfLifeDays": life,
-                        "inventorySources": {"pilot_safety_stock_rule_life"},
-                        "safetyStock": Z * sigma * math.sqrt(life),
-                        "expectedDemand": sum(value * (1 - (day / life) ** BETA)
-                                              for day, value in enumerate(full_curve[:life])),
-                        "baseInventoryPath": projected_inventory(curve, stock, life),
+        result[name] = {"shelfLifeDays": life, "_curve": curve,
+                        "inventorySources": {"team_initial_stock"},
                         "discountInventoryPath": None, "discountedSales": None, "costRate": COST,
                         "shelfLifeSource": "catalog" if mapped_life and mapped_life.lower() != "nan" else "initial_stock_rule_assumption"}
-    return {name: {**value, "inventorySources": sorted(value["inventorySources"])}
-            for name, value in result.items()}
+    # Teammate initial stock (초기재고/): W-day sales blocks up to the decision date + k·σ.
+    decision_date = next(iter(params.values()))["decision_date"]
+    plans = tis.demo_plans(decision_date, {name: value["shelfLifeDays"] for name, value in result.items()})
+    output = {}
+    for name, value in result.items():
+        plan = plans.get(name)
+        if not plan or plan["initialStock"] <= 0:
+            continue
+        curve = value.pop("_curve")
+        output[name] = {**value, **plan, "inventorySources": sorted(value["inventorySources"]),
+                        "baseInventoryPath": projected_inventory(curve, plan["initialStock"], value["shelfLifeDays"])}
+    return output
 
 
 def pilot_stats(daily, item, days):

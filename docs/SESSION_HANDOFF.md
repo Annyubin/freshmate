@@ -154,3 +154,20 @@
 - 서버(`scripts/local_api.py` serve_static): /assets/* 1년 캐시(immutable), 이미지 7일 캐시, html·/data는 no-cache + ETag(변경 없으면 304, 0바이트). 텍스트 파일·API JSON gzip 압축(대시보드 JSON 2MB → 255KB, JS 312KB → 96KB)
 - 화면: forecast-dashboard.json 캐시 무시 파라미터 제거, /api/time 확인 주기 10분 + 창 포커스
 - 첫 방문 전송량 추정: 약 14MB → 약 0.7MB, 재방문은 대부분 304(추정치, 배포 후 Render Metrics로 확인)
+
+## 2026-11-30 초기재고를 팀 초기재고 파이프라인(초기재고/)으로 교체
+- 이전 사이트(`model/inventory_plan.py`, 예측 + 1.65σ√유통기한)는 팀 방식이 아니었음 → 교체
+- 팀원 코드: `초기재고/` 폴더를 사본 없이 직접 import (Dockerfile에 COPY 추가). 팀원이 파일을 고치면 이 폴더만 덮어쓰고 재생성 순서대로 다시 실행
+- 연결: `model/team_initial_stock.py`
+  - W = min(유통기한, 7), S = ceil(최근 W일 판매합 평균 + k_W × 표준편차), 0 미만 방지(팀 코드)
+  - 판매 이력: 데모 `panel.parquet`(시계열 → 상품명 합계, DAY 1 = 2005-03-23), 기준일까지만 사용
+  - k: `safety_k_search.select_k`, 마진 40%·원가 60%(r=0.67), 데모는 첫 선택일(2006-10-11) 이전 이력으로 1회 선택 → `model/results/team_safety_k.json` (`python scripts/build_team_safety_k.py`)
+    - 결과: 전체 0.5, W별 {2:-0.3, 3:-0.2, 4:-0.2, 5:0.1, 7:0.6}
+  - 업로드: 매장 자기 이력으로 k 선택(실패 시 k=0 + 경고)
+- 신선도: 초기재고 단계에는 없음(팀 설계). 할인 SDP 단계의 수요 감소 g(t)로 반영
+- 재생성 순서: build_team_safety_k → sync_forecast → sync_dynamic_discount → build_pilot_discounts
+- 영향: 초기재고 중앙값 이전의 0.66배, 계획 상품 160→158(최근 판매 없음 2개), 할인 추천 감소(기준일 30% 20개→6개)
+
+## 2026-11-30 혼동 파일 정리
+- 삭제: model/inventory_plan.py(옛 95% 초기재고), model/stages/·TEAM_HANDOFF.md·tests/test_initial_inventory.py(옛 팀원 연결 규약·초기재고 초안), model/panel_discount_beta.py(옛 β), src/AccuracyDetails·HistoricalEvaluation·TermGuide(+css, 미사용), docs/teammate_v2·teammate_final(v3로 대체), release/ 옛 공유 zip, dist 임시 파일
+- 업로드 파이프라인 점검(샘플): 예측(LightGBM/7일 평균) → 유통기한 매핑(v5 또는 임시 입력) → 팀 초기재고 → 최종 β → SDP(판매·폐기 포함) → 대시보드 모두 연결 확인(5.5초, 243MB)

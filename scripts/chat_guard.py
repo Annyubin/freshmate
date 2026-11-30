@@ -39,7 +39,7 @@ def fixed_reply(kind, item=None):
     if isinstance(q, (int, float)):
         facts.append(f"다음 날 예측 수요 {q:,.1f}개")
     if isinstance(stock, (int, float)):
-        facts.append(f"95% 초기재고 계획 {stock:,.0f}개")
+        facts.append(f"초기재고 계획 {stock:,.0f}개")
     detail = ", ".join(facts) if facts else "화면에 나온 예측과 재고 수치"
     return f"{name}의 분석 결과는 {detail}이오. 이는 과거 자료와 가정에 따른 참고값이오. 실제 발주·할인 여부는 현재 보유 재고, 입고 예정, 매장 상황을 확인해 직접 판단하시오."
 
@@ -101,7 +101,7 @@ def pilot_context(item, question=""):
     plan = item.get("simulation") or {}
     if focus in ("overview", "inventory") and plan:
         result["inventoryPlan"] = {"initialStock": plan.get("initialStock"),
-                                   "meaning": "95% 초기재고 계획이며 실제 보유 재고가 아님"}
+                                   "meaning": "팀 초기재고 규칙(과거 W일 판매 평균 + k×표준편차, W=유통기한 최대 7일)으로 계산한 계획이며 실제 보유 재고가 아님"}
         if focus == "inventory":
             result["inventoryPlan"].update(expectedDemand=rounded(plan.get("expectedDemand")),
                                             safetyStock=rounded(plan.get("safetyStock")),
@@ -117,7 +117,7 @@ def pilot_context(item, question=""):
                                       betaSource=source,
                                       gainVsNoDiscount=rounded(dynamic.get("gain_vs_no_discount")),
                                       profitUnit="정가 1 기준 정규화 기대 이익; 원화 아님",
-                                      inventoryMeaning="95% 초기재고를 넣은 계산상 재고; 실제 보유 재고 아님")
+                                      inventoryMeaning="초기재고를 넣은 계산상 재고; 실제 보유 재고 아님")
         if focus == "discount" and re.search(r"할인율별|정책별|각 할인|비교", question):
             result["discount"]["valueByDiscount"] = {
                 key: rounded(value) for key, value in (dynamic.get("value_by_discount") or {}).items()}

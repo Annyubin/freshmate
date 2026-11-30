@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parents[1]
 ROOT_NAME = "FreshMate"
 PROJECT_FILES = (
     ".env.example", ".gitignore", "index.html",
-    "package.json", "package-lock.json", "README.md", "PIPELINE_INTEGRATION.md", "TEAM_HANDOFF.md", "requirements.txt",
+    "package.json", "package-lock.json", "README.md", "PIPELINE_INTEGRATION.md", "requirements.txt",
     "tsconfig.json", "vite.config.ts",
 )
 PROJECT_DIRS = ("src", "public", "scripts", "model", "tests", "초기재고")

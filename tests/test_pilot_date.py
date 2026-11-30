@@ -12,7 +12,7 @@ def test_selected_date_replaces_forecast_and_stock_without_reusing_comparison(tm
     snapshot = tmp_path / "snapshot.json"
     history = tmp_path / "history.json"
     snapshot.write_text(json.dumps({"source": "test", "scope": "test", "items": [{
-        "id": "APPLES", "decisionDate": "2007-02-21", "sigma": 2,
+        "id": "BANANAS", "decisionDate": "2007-02-21", "sigma": 2,
         "qBase": 99, "qByH": [99] * 7, "policies": [{"name": "old"}],
         "daily": [{"date": f"2007-02-{day:02d}", "actual": 10 + (-1) ** day, "forecast": 10}
                   for day in range(13, 21)],
@@ -20,14 +20,17 @@ def test_selected_date_replaces_forecast_and_stock_without_reusing_comparison(tm
     }]}), encoding="utf-8")
     row = lambda q: {"q": q, "q50": q, "q90": q + 1, "q95": q + 2,
                      "actual": 0, "date": "2007-02-21", "holidayWindow": ""}
-    history.write_text(json.dumps({"2007-02-20": {"APPLES": [row(10)] * 7},
-                                   "2007-02-27": {"APPLES": [row(12)]}}), encoding="utf-8")
-    previous = pilot_date.build("2007-02-20", snapshot, history, tmp_path / "raw.parquet")["items"][0]
+    history.write_text(json.dumps({"2007-02-20": {"BANANAS": [row(10)] * 7},
+                                   "2007-02-27": {"BANANAS": [row(12)]}}), encoding="utf-8")
+    previous = pilot_date.build("2007-02-20", snapshot, history, tmp_path / "raw.parquet", include_discount=False)["items"][0]
     assert previous["qBase"] == 10
-    assert previous["simulation"]["initialStock"] > 24
+    # Initial stock follows the team rule on real sales up to the chosen date, not the forecast.
+    expected = pilot_date.tis.demo_plans("2007-02-20", {"BANANAS": 3})["BANANAS"]
+    assert previous["simulation"]["initialStock"] == expected["initialStock"]
+    assert previous["simulation"]["windowDays"] == 3
     assert previous["policies"] == []
     assert previous["dynamicDiscount"] is None
-    last = pilot_date.build("2007-02-27", snapshot, history, tmp_path / "raw.parquet")["items"][0]
+    last = pilot_date.build("2007-02-27", snapshot, history, tmp_path / "raw.parquet", include_discount=False)["items"][0]
     assert last["qByH"] == [12]
     assert last["simulation"] is None
 

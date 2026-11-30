@@ -15,10 +15,11 @@ from final_beta_lookup import beta_table_for
 def test_snapshot_has_discount_decision_for_every_planned_item():
     snapshot = json.loads((ROOT / "public/data/forecast-dashboard.json").read_text(encoding="utf-8"))
     planned = [item for item in snapshot["items"] if item.get("simulation")]
-    assert len(planned) == 160
+    # Team initial stock (초기재고/): 2 items had no recent sales → no plan.
+    assert len(planned) == 158
     ready = [item for item in planned if item.get("dynamicDiscount", {}).get("status") == "ok"]
-    # 20 planned items are not in the final category table (category_shelf_life_v5) → no β.
-    assert len(ready) == 140
+    # Planned items missing from the final category table (category_shelf_life_v5) have no β.
+    assert len(ready) == 139
     assert all(len(item["dynamicDiscount"]["value_by_discount"]) == 6 for item in ready)
 
 
@@ -45,5 +46,5 @@ def test_apple_discount_uses_panel_beta_instead_of_legacy_policy():
     assert result["status"] == "ok"
     assert result["beta_source"] == "commodity_prior_fallback"
     assert abs(result["final_beta"] - 1.532271) < 1e-9
-    assert result["recommended_discount_percent"] == 30
+    assert result["recommended_discount_percent"] == 20  # team initial stock 60 (was 64 → 30%)
     assert set(result["value_by_discount"]) == {"0%", "5%", "10%", "15%", "20%", "30%"}

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from inventory_plan import Z, initial_stock
+import team_initial_stock as tis
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
 from final_beta_lookup import beta_table_for
 
@@ -49,6 +49,10 @@ def build(date, snapshot_path, history_path, raw_path, include_discount=True):
     decision_day = None
     future, inventory, metadata = [], [], []
     result_items = []
+    # Teammate initial stock for this date: sales history up to `date` only.
+    lives = {item["id"]: int(item["simulation"]["shelfLifeDays"]) for item in base["items"]
+             if item.get("simulation") and item["simulation"].get("shelfLifeDays")}
+    plans = tis.demo_plans(date, lives)
     for original in base["items"]:
         name = original["id"]
         if name not in rows:
@@ -73,20 +77,18 @@ def build(date, snapshot_path, history_path, raw_path, include_discount=True):
         else:
             item["actualMean"], item["wape"], item["rmse"] = 0, None, 0
         previous = original.get("simulation")
-        if len(past) >= 7 and previous and previous.get("shelfLifeDays") and (len(curve) == 7 or len(curve) >= int(previous["shelfLifeDays"])):
+        plan = plans.get(name)
+        if len(past) >= 7 and previous and previous.get("shelfLifeDays") and plan and plan["initialStock"] > 0 \
+                and (len(curve) == 7 or len(curve) >= int(previous["shelfLifeDays"])):
             life = int(previous["shelfLifeDays"])
-            sigma = float(original["sigma"])
             full = curve + [curve[-1]] * max(0, life - len(curve))
-            stock = initial_stock(curve, sigma, life)
+            stock = plan["initialStock"]
             remaining = float(stock)
             path = [remaining]
             for index, demand in enumerate(full[:life]):
                 remaining = max(0.0, remaining - demand * (1 - (index / life) ** 2))
                 path.append(round(remaining, 2))
-            safety = Z * sigma * math.sqrt(life)
-            item["simulation"] = {**previous, "initialStock": stock, "safetyStock": safety,
-                                  "expectedDemand": sum(demand * (1 - (index / life) ** 2) for index, demand in enumerate(full[:life])),
-                                  "baseInventoryPath": path}
+            item["simulation"] = {**previous, **plan, "baseInventoryPath": path}
             if name in LIVE_ITEMS:
                 if decision_day is None:
                     # Model day 1 is 2005-03-23.
