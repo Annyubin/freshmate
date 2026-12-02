@@ -171,3 +171,9 @@
 ## 2026-11-30 혼동 파일 정리
 - 삭제: model/inventory_plan.py(옛 95% 초기재고), model/stages/·TEAM_HANDOFF.md·tests/test_initial_inventory.py(옛 팀원 연결 규약·초기재고 초안), model/panel_discount_beta.py(옛 β), src/AccuracyDetails·HistoricalEvaluation·TermGuide(+css, 미사용), docs/teammate_v2·teammate_final(v3로 대체), release/ 옛 공유 zip, dist 임시 파일
 - 업로드 파이프라인 점검(샘플): 예측(LightGBM/7일 평균) → 유통기한 매핑(v5 또는 임시 입력) → 팀 초기재고 → 최종 β → SDP(판매·폐기 포함) → 대시보드 모두 연결 확인(5.5초, 243MB)
+
+## 2026-12-02 몬테카를로 효과 검증(오프라인)
+- `scripts/mc_evaluation.py`(새 파일) → `model/results/mc_evaluation.csv`, `mc_evaluation_summary.csv`, `mc_evaluation.png`. 테스트 `tests/test_mc_evaluation.py`
+- 139개 × 1,000회, 할인 없음 vs SDP, 공통 난수, β 민감도 ×0.5/1.0/1.5. 사이트에는 미연결
+- 결과: β×1.0 평균 이익 +3.8%, 하위5% +11.4%, 폐기 −20% / β×0.5 −0.2%, 폐기 −13% / β×1.5 +5.8%
+- 결과 정리: Project 문서 `claude/MC_EVALUATION_RESULTS.md`
