@@ -888,7 +888,9 @@ class Handler(BaseHTTPRequestHandler):
                 inventory = pd.DataFrame([{"store_id": store, "product_id": item,
                                            "current_inventory": stock, "remaining_shelf_life": life,
                                            "price": price,
-                                           "disposal_cost_rate": load_preferences(user, token)["disposalCostRate"]}])
+                                           "disposal_cost_rate": load_preferences(user, token)["disposalCostRate"],
+                                           # Analyses before 2026-12-04 have no recentDiscountRate → 0 (no correction).
+                                           "recent_discount_rate": next((row.get("recentDiscountRate", 0.0) for row in forecast if row["h"] == 1), 0.0)}])
                 metadata = pd.DataFrame([{"product_id": item, "commodity": relation["commodity"],
                                           "sub_commodity": relation["sub_commodity"],
                                           "shelf_life_days": max(life, 1)}])

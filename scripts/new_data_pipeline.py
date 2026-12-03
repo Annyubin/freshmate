@@ -379,7 +379,9 @@ def main():
             if selected_method.get(row["series_id"]) == "own_7day_average":
                 value = max(0.0, float(row["rmean_7"]))
             result = {"store": row["store"], "item": row["item"], "originDate": row["origin_date"],
-                      "targetDate": row["target_date"], "h": row["h"], "forecast": round(float(value), 4)}
+                      "targetDate": row["target_date"], "h": row["h"], "forecast": round(float(value), 4),
+                      # Recent discount level the model saw (last_disc_rate); the SDP divides it back out.
+                      "recentDiscountRate": round(float(np.clip(np.nan_to_num(float(row.get("last_disc_rate") or 0.0)), 0.0, 0.9)), 4)}
             predictions.append(result)
         del fitted, user_rows, test, values
         if "validation_model" in locals():
@@ -521,7 +523,9 @@ def main():
                                        "current_inventory": plan["initialStock"],
                                        "remaining_shelf_life": plan["shelfLifeDays"],
                                        "price": float(prices.iloc[-1]),
-                                       "disposal_cost_rate": config.get("disposalCostRate", 0.05)}])
+                                       "disposal_cost_rate": config.get("disposalCostRate", 0.05),
+                                       "recent_discount_rate": next((row.get("recentDiscountRate", 0.0) for row in predictions
+                                                                     if row["store"] == store and row["item"] == item and row["h"] == 1), 0.0)}])
             metadata = pd.DataFrame([{"product_id": item, "commodity": relation["commodity"],
                                       "sub_commodity": relation["sub_commodity"],
                                       "shelf_life_days": plan["shelfLifeDays"]}])

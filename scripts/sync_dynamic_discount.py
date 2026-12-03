@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / "model"))
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
 from final_beta_lookup import beta_table_for
+from recent_discount import demo_recent_discounts
 
 def main():
     """모의 재고가 있는 모든 상품에 과거 거래 기반 할인 계산을 적용한다."""
@@ -29,6 +30,7 @@ def main():
                 .set_index("product.SUB_COMMODITY_DESC")["product.COMMODITY_DESC"].to_dict())
     history = raw.loc[raw["product.COMMODITY_DESC"].isin(set(dominant.values()))].copy()
     future, inventory, metadata = [], [], []
+    recent = demo_recent_discounts(decision_day)
     for item in dashboard["items"]:
         name, plan = item["id"], item.get("simulation") or {}
         if name not in names or name not in dominant or not plan.get("shelfLifeDays"):
@@ -39,7 +41,8 @@ def main():
         inventory.append({"store_id": "ALL_STORES", "product_id": name,
                           "current_inventory": plan["initialStock"],
                           "remaining_shelf_life": plan["shelfLifeDays"], "price": 1.0,
-                          "inventory_source": "team_initial_stock_scenario"})
+                          "inventory_source": "team_initial_stock_scenario",
+                          "recent_discount_rate": recent.get(name, 0.0)})
         metadata.append({"product_id": name, "commodity": dominant[name],
                          "sub_commodity": name, "shelf_life_days": plan["shelfLifeDays"],
                          "cost_rate": plan.get("costRate", 0.6)})

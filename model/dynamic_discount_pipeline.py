@@ -65,6 +65,8 @@ def _input_tables(inventory, metadata):
         raise ValueError("상품 메타데이터에 상품 ID 중복이 있습니다.")
     for key in ("current_inventory", "remaining_shelf_life", "price"):
         stock[key] = pd.to_numeric(stock[key], errors="coerce")
+    if "recent_discount_rate" in stock:   # recent discount level already inside the forecast (0–0.9)
+        stock["recent_discount_rate"] = pd.to_numeric(stock["recent_discount_rate"], errors="coerce").fillna(0.0).clip(0.0, 0.9)
     if "disposal_cost_rate" in stock:
         stock["disposal_cost_rate"] = pd.to_numeric(stock["disposal_cost_rate"], errors="coerce")
         if stock["disposal_cost_rate"].isna().any() or not stock["disposal_cost_rate"].between(0, 0.3).all():
@@ -168,6 +170,16 @@ def run_dynamic_discount_pipeline(historical_sales_df, future_forecast_df,
                          "stockout_risk_percent": np.nan, "status": "beta_unavailable",
                          "message": "β 추정 불가: 할인 추천을 표시하지 않습니다."})
             continue
+        # The demand forecast already contains the recent discount level (model input last_disc_rate),
+        # so divide that lift out before the SDP applies its own: base = forecast × (1 − recent)^β.
+        recent = float(first.get("recent_discount_rate", 0.0) or 0.0)
+        recent = recent if np.isfinite(recent) else 0.0
+        factor = float((1.0 - recent) ** beta)
+        forecast_curve = curve
+        curve = curve * factor
+        common = {**common, "q_base": float(curve[0]), "q_by_day": curve.tolist(),
+                  "forecast_q_by_day": forecast_curve.tolist(), "recent_discount_rate": round(recent, 4),
+                  "base_demand_factor": round(factor, 4)}
         model = SDPDynamicMarkdown(curve, life, local_beta_table, first["commodity"],
                                    first["sub_commodity"], price=price,
                                    disposal_cost=disposal_cost_rate, I_max=inventory).solve()

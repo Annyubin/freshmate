@@ -9,6 +9,7 @@ import pandas as pd
 
 import team_initial_stock as tis
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
+from recent_discount import demo_recent_discounts
 from final_beta_lookup import beta_table_for
 
 LIVE_ITEMS = {"BANANAS", "CARROTS MINI PEELED", "CUCUMBERS", "ORANGES NAVELS ALL", "POTATOES RUSSET (BULK&BAG)"}
@@ -110,6 +111,9 @@ def build(date, snapshot_path, history_path, raw_path, include_discount=True):
                      "shelf_life_days": next(row["remaining_shelf_life"] for row in inventory if row["product_id"] == name),
                      "cost_rate": 0.6} for name in supported]
         if inventory:
+            recent = demo_recent_discounts(decision_day)
+            for row in inventory:
+                row["recent_discount_rate"] = recent.get(row["product_id"], 0.0)
             # Teammate's final β table (precomputed by scripts/build_final_beta_table.py).
             beta_table = beta_table_for((row["commodity"], row["sub_commodity"]) for row in metadata)
             discounts = run_dynamic_discount_pipeline(raw, pd.DataFrame(future), pd.DataFrame(inventory),

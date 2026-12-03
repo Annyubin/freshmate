@@ -8,6 +8,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
+from recent_discount import demo_recent_discounts
 from final_beta_lookup import beta_table_for
 from pilot_date import build as build_pilot_date
 
@@ -61,7 +62,7 @@ def calculate(date, name, snapshot_path, history_path, raw_path):
                            for horizon, demand in enumerate(item.get("qByH") or [], start=1)])
     stock = pd.DataFrame([{"store_id": "ALL_STORES", "product_id": name,
                            "current_inventory": plan["initialStock"], "remaining_shelf_life": plan["shelfLifeDays"],
-                           "price": 1.0}])
+                           "price": 1.0, "recent_discount_rate": demo_recent_discounts(day).get(name, 0.0)}])
     metadata = pd.DataFrame([{"product_id": name, "commodity": commodity, "sub_commodity": name,
                               "shelf_life_days": plan["shelfLifeDays"], "cost_rate": plan.get("costRate", 0.6)}])
     beta_table = beta_table_for([(commodity, name)])
