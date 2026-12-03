@@ -258,6 +258,32 @@ def build_user_dashboard(output, panels, holdout_predictions, config):
             "evaluation": output.get("evaluation"), "warnings": output.get("warnings", [])}
 
 
+
+def fit_v2final(lgb, fm, params, train, test, cats, smoke=False):
+    """Train and predict the way finalmodel_v2final.fit_predict does:
+    predict sales ÷ item scale (recent 28-day mean), weight rows by scale, and pick the
+    tree count by early stopping on the last 10% (min 7) of training days."""
+    Xtr, Xte = fm.prep_X(train, cats), fm.prep_X(test, cats)
+    positive = train["rmean_28"][train["rmean_28"] > 0]
+    floor = float(positive.quantile(fm.SCALE_FLOOR_Q)) if len(positive) else 1.0
+    s_tr = np.maximum(train["rmean_28"].fillna(0).to_numpy(dtype=float), floor)
+    s_te = np.maximum(test["rmean_28"].fillna(0).to_numpy(dtype=float), floor)
+    Xtr, Xte = fm.scale_X(Xtr, s_tr), fm.scale_X(Xte, s_te)
+    y = train["target"].to_numpy(dtype=float) / s_tr
+    params = dict(params)
+    days = np.sort(train["DAY"].unique())
+    n_val = max(fm.VAL_MIN_DAYS, int(round(len(days) * fm.VAL_SHARE)))
+    if fm.AUTO_RULES and not smoke and len(days) > n_val + 14:
+        is_val = (train["DAY"] >= days[-n_val]).to_numpy()
+        probe = lgb.LGBMRegressor(**params)
+        probe.fit(Xtr[~is_val], y[~is_val], sample_weight=s_tr[~is_val],
+                  eval_set=[(Xtr[is_val], y[is_val])], eval_sample_weight=[s_tr[is_val]],
+                  callbacks=[lgb.early_stopping(fm.ES_PATIENCE, verbose=False)])
+        params["n_estimators"] = max(int(probe.best_iteration_ or params["n_estimators"]), 1)
+    model = lgb.LGBMRegressor(**params)
+    model.fit(Xtr, y, sample_weight=s_tr)
+    return model, np.clip(model.predict(Xte) * s_te, 0, None)
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -274,7 +300,7 @@ def main():
     sys.path.insert(0, str(args.source))
     sys.path.insert(0, str(args.source / "SCM_Project"))
     import claudebuild as preprocess
-    import finalmodel as fm
+    import finalmodel_v2final as fm   # teammate's final demand model (v2-final)
     import lightgbm as lgb
 
     if args.smoke:
@@ -316,9 +342,7 @@ def main():
             validation_train = user_rows[user_rows.apply(
                 lambda row: row["DAY"] < cutoff.get(row["series_id"], 0), axis=1)]
             if len(validation_train) >= 14:
-                validation_model = lgb.LGBMRegressor(**params)
-                validation_model.fit(fm.prep_X(validation_train, cats), validation_train["target"])
-                model_values = np.clip(validation_model.predict(fm.prep_X(holdout_frame, cats)), 0, None)
+                validation_model, model_values = fit_v2final(lgb, fm, params, validation_train, holdout_frame, cats, args.smoke)
             else:
                 model_values = None
             for index, row in enumerate(horizon_holdout):
@@ -349,10 +373,8 @@ def main():
                                                 "DAY": int(row["DAY"]), "actual": row["actual"],
                                                 "forecast": row["model"] if method == "LightGBM" else row["baseline"]})
                     evaluation_rows.append(row)
-        fitted = lgb.LGBMRegressor(**params)
-        fitted.fit(fm.prep_X(user_rows, cats), user_rows["target"])
+        fitted, values = fit_v2final(lgb, fm, params, user_rows, test, cats, args.smoke)
         fitted.booster_.save_model(str(model_dir / f"lightgbm_h{h}.txt"))
-        values = np.clip(fitted.predict(fm.prep_X(test, cats)), 0, None)
         for row, value in zip(future_rows, values):
             if selected_method.get(row["series_id"]) == "own_7day_average":
                 value = max(0.0, float(row["rmean_7"]))
@@ -363,7 +385,7 @@ def main():
         if "validation_model" in locals():
             del validation_model
         gc.collect()
-    output = {"source": "SCM_Project/claudebuild.py + store-only LightGBM training",
+    output = {"source": "SCM_Project/claudebuild.py + store-only LightGBM training (finalmodel v2-final)",
               "model": {"family": "LightGBM", "trainingRows": len(user_training),
                         "historyRows": len(cumulative), "trainingScope": "current_user_only",
                         "horizons": 7, "storage": "user-scoped models/<upload-id>/lightgbm_h*.txt",

@@ -44,7 +44,7 @@ def run_chat(question, scope="pilot"):
 def test_analysis_and_introduction_use_grounded_model_stream():
     for question, expected in [
         ("도사님 소개 좀 해주세요", "싱싱비책"),
-        ("이 상품의 예측 오차는?", '"wapePercent":18.1'),
+        ("이 상품의 예측 오차는?", '"wapePercent":17.5'),
         ("초기재고는 어떻게 계산해?", '"initialStock":253'),
         ("할인 정책별 이익을 설명해 줘", '"id":"CARROTS MINI PEELED"'),
         ("이름이 뭔가용", "당신의 이름은 싱싱도사"),
@@ -72,7 +72,7 @@ def test_user_scope_without_result_never_uses_demo_data():
     assert not responses
     prompt = captured[0][0]["content"]
     assert "아직 분석한 내 매장 자료가 없다" in prompt
-    assert "historical_pilot" not in prompt and '"wapePercent":18.1' not in prompt
+    assert "historical_pilot" not in prompt and '"wapePercent":17.5' not in prompt
 
 
 def test_user_scope_answers_from_own_dashboard_only():
@@ -84,7 +84,7 @@ def test_user_scope_answers_from_own_dashboard_only():
     assert not responses
     prompt = captured[0][0]["content"]
     assert "my_store_upload" in prompt and "77.7" in prompt
-    assert '"wapePercent":18.1' not in prompt  # demo BANANAS value must not leak in
+    assert '"wapePercent":17.5' not in prompt  # demo BANANAS value must not leak in
 
 
 def test_general_question_calls_model():

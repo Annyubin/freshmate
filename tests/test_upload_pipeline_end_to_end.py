@@ -47,3 +47,13 @@ def test_upload_pipeline_produces_discount_decisions(tmp_path):
                                          zip(item["qByH"], item["quantiles"]["q90"], item["quantiles"]["q95"]))
     assert dashboard["evaluation"] and dashboard["evaluation"]["wape"] is not None
     assert all("원가율" not in row["message"] for row in decisions)
+    # Home/discount stock charts: expected stock paths ending at the expected waste.
+    for row in decisions:
+        none, sdp = row["inventory_path_no_discount"], row["inventory_path_sdp"]
+        assert len(none) == len(sdp) == row["remaining_shelf_life"] + 1
+        assert none[0] == sdp[0] == row["current_inventory"]
+        rate = f'{int(row["recommended_discount_percent"])}%'
+        assert abs(sdp[-1] - row["waste_by_discount"][rate]) < 0.05
+    # Order status / order chart inputs used by the screens.
+    for item in dashboard["items"]:
+        assert item["sigma"] >= 0 and item["simulation"]["shelfLifeDays"] >= 1
