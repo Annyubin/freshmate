@@ -46,5 +46,6 @@ def test_apple_discount_uses_panel_beta_instead_of_legacy_policy():
     assert result["status"] == "ok"
     assert result["beta_source"] == "commodity_prior_fallback"
     assert abs(result["final_beta"] - 1.532271) < 1e-9
-    assert result["recommended_discount_percent"] == 20  # team initial stock 60 (was 64 → 30%)
+    # Demo scenario 혼돈형: 7-day items use k=0 → GALA stock 47 (block mean 46.3), no markdown needed.
+    assert result["recommended_discount_percent"] == 0
     assert set(result["value_by_discount"]) == {"0%", "5%", "10%", "15%", "20%", "30%"}

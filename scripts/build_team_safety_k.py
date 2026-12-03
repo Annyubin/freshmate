@@ -1,31 +1,38 @@
-"""Pick the teammate safety factor k once for the demo (history before the first selectable date only).
+"""Demo safety factor k for the team initial stock → model/results/team_safety_k.json.
 
-Run: python scripts/build_team_safety_k.py  → model/results/team_safety_k.json
+The demo uses the teammate's fixed "혼돈형" scenario (초기재고/initial_stock_혼돈형.py), so the demo
+shows both generous and short stock instead of k picked automatically. The k values are read from
+that file's command-line defaults (--safety-k, --safety-k-by-window), so a new teammate file is
+picked up by re-running this script. User uploads still pick k automatically (safety_k_search,
+k ≤ k_max = 0) in model/team_initial_stock.py.
+
+Run: python scripts/build_team_safety_k.py
 """
-import gzip
 import json
+import re
 import sys
 from pathlib import Path
-
-import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "model"))
 import team_initial_stock as tis  # noqa: E402
 
+SCENARIO = "혼돈형"
+SCENARIO_FILE = ROOT / "초기재고" / f"initial_stock_{SCENARIO}.py"
+
+
+def scenario_k(path=SCENARIO_FILE):
+    text = Path(path).read_text(encoding="utf-8")
+    global_k = re.search(r'"--safety-k",\s*type=float,\s*default=(-?[\d.]+)', text)
+    by_window = re.search(r'"--safety-k-by-window",\s*default="([^"]*)"', text)
+    pairs = [part.split(":") for part in (by_window.group(1) if by_window else "").split(",") if part.strip()]
+    return {"global_k": float(global_k.group(1)) if global_k else 0.0,
+            "by_window": {int(w): float(k) for w, k in pairs},
+            "source": f"scenario_{SCENARIO}", "scenario_file": SCENARIO_FILE.name}
+
 
 def main():
-    dates = sorted(json.loads(gzip.open(ROOT / "public/data/pilot-history.json.gz").read()))
-    first = dates[0]
-    dashboard = json.loads((ROOT / "public/data/forecast-dashboard.json").read_text(encoding="utf-8"))
-    lives = {item["id"]: item["simulation"]["shelfLifeDays"] for item in dashboard["items"]
-             if item.get("simulation") and item["simulation"].get("shelfLifeDays")}
-    open_days, series = tis.demo_series()
-    cut = int(np.searchsorted(open_days, tis.day_of(first)))  # strictly before the first selectable date
-    names = [name for name in lives if name in series]
-    hist = {name: series[name][:cut] for name in names}
-    k = tis.select_k(hist, tis.product_table({name: lives[name] for name in names}))
-    k.update({"asof": first, "items": len(names), "historyOpenDays": cut})
+    k = scenario_k()
     tis.K_FILE.write_text(json.dumps(k, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(k, ensure_ascii=False))
 

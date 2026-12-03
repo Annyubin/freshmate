@@ -21,7 +21,9 @@ export default function OrderPlanner({ item, onProduct }: { item?: Item; onProdu
     { name: "예측 수요", qty: Math.max(1, Math.ceil(plan.expectedDemand)) },
     { name: "초기재고", qty: plan.initialStock },
     { name: "여유 재고", qty: Math.ceil(plan.initialStock + plan.safetyStock / 2) },
-  ]).map((candidate) => {
+  ]).filter((candidate, index, list) => candidate.name === "초기재고"   // drop options equal to another quantity
+    || (candidate.qty !== plan.initialStock && list.findIndex((other) => other.qty === candidate.qty) === index))
+    .map((candidate) => {
     const sold = Math.min(candidate.qty, plan.expectedDemand);
     const waste = Math.max(0, candidate.qty - sold);
     const profit = sold - plan.costRate * candidate.qty - 0.05 * waste;
@@ -34,8 +36,8 @@ export default function OrderPlanner({ item, onProduct }: { item?: Item; onProdu
     <div className="spec-gauge"><span style={{ width: `${nextPercent}%` }} /></div>
     <div className="spec-gauge-labels"><span>내일 예상 잔량 {number(nextBalance, 1)}개</span><span>초기재고 {number(plan?.initialStock)}개</span></div><p className="spec-fineprint">현재 매장 재고가 아닌, 초기재고가 막 입고됐다고 보고 계산한 내일 남는 수량입니다.</p>
     <hr /><h3>초기재고는 어떻게 정했나요?</h3><span className="spec-badge spec-badge--blue">{reason}</span>
-    {team ? <><p>최근 판매를 {number(plan.windowDays)}일 단위로 보면 평균 {number(plan.blockMean, 1)}개가 팔렸어요. {plan.safetyStock >= 0 ? `판매가 들쭉날쭉한 만큼 ${number(plan.safetyStock, 1)}개를 더 준비해` : `남아서 버리는 손해가 더 커서 ${number(-plan.safetyStock, 1)}개 적게 잡아`} {number(plan.initialStock)}개로 정했어요.</p>
-      <details className="spec-calc-details"><summary>계산 방법 자세히</summary><p>초기재고 = 올림({number(plan.windowDays)}일 판매합 평균 {number(plan.blockMean, 1)} + k {number(plan.safetyK, 1)} × 표준편차 {number(plan.blockStd, 1)}). 묶는 기간은 유통기한({number(plan.shelfLifeDays)}일)과 7일 중 짧은 쪽입니다.</p><p>k는 팀 초기재고 시뮬레이션({number(plan.windowDays)}일마다 다시 채우고, 남은 재고는 이어서 팔고, 유통기한이 지나면 폐기)에서 과거 기록 기준 품절·폐기 손실(마진 40%·원가 60% 가정)이 가장 작았던 값입니다. 시뮬레이션에서는 이 수량이 막 입고됐다고 보고 할인을 계산합니다.</p></details></> : <p>유통기한 {number(plan?.shelfLifeDays)}일 동안 예상 판매 {number(plan?.expectedDemand, 1)}개에 여유분 {number(plan?.safetyStock, 1)}개를 더한 시작 재고입니다.</p>}
+    {team ? <><p>최근 판매를 {number(plan.windowDays)}일 단위로 보면 평균 {number(plan.blockMean, 1)}개가 팔렸어요. {plan.safetyStock > 0.05 ? `판매가 들쭉날쭉할 때를 대비해 ${number(plan.safetyStock, 1)}개를 더 준비해` : plan.safetyStock < -0.05 ? `평균보다 ${number(-plan.safetyStock, 1)}개 적게 잡아` : "평균만큼 준비해"} {number(plan.initialStock)}개로 정했어요.</p>
+      <details className="spec-calc-details"><summary>계산 방법 자세히</summary><p>초기재고 = 올림({number(plan.windowDays)}일 판매합 평균 {number(plan.blockMean, 1)} + k {number(plan.safetyK, 1)} × 표준편차 {number(plan.blockStd, 1)}). 묶는 기간은 유통기한({number(plan.shelfLifeDays)}일)과 7일 중 짧은 쪽입니다.</p>{plan.kSource?.startsWith("scenario") ? <p>데모 시연용 설정이에요. 재고가 넉넉한 경우와 부족한 경우를 함께 보여주려고 유통기한 기준일수별로 k를 다르게 두었어요(3일·5일 +3.0, 4일 −0.2, 7일 0). 내 매장 자료를 올리면 k는 과거 기록에서 자동으로 고르고, 평균보다 많이 잡지 않아요(k ≤ 0).</p> : <p>k는 팀 초기재고 시뮬레이션({number(plan.windowDays)}일마다 다시 채우고, 남은 재고는 이어서 팔고, 유통기한이 지나면 폐기)에서 과거 기록 기준 품절·폐기 손실(마진 40%·원가 60% 가정)이 가장 작았던 값이에요. 평균보다 많이 잡지 않도록 k는 0 이하에서만 골라요.</p>}</details></> : <p>유통기한 {number(plan?.shelfLifeDays)}일 동안 예상 판매 {number(plan?.expectedDemand, 1)}개에 여유분 {number(plan?.safetyStock, 1)}개를 더한 시작 재고입니다.</p>}
     <hr /><h3>준비량 비교</h3><div className="spec-order-options">{candidates.map((candidate, index) => <div key={candidate.name} className={candidate.name === "초기재고" ? "selected" : ""}><b>{index + 1}</b><span><strong>{number(candidate.qty)}개 준비</strong><small>{team ? candidate.name : `${candidate.name} · 예상 잔량 ${number(candidate.waste, 1)}개`}</small></span>{!team && mode !== "user" && <span><small>이익</small><strong>{number(candidate.profit, 2)}</strong></span>}</div>)}</div>
     {!team && <p className="spec-fineprint">{mode === "user" ? "상품별 원가 정보가 없어 이익 대신 준비량별 예상 잔량(폐기 위험)만 비교합니다. 원가가 높을수록 적게, 품절 손해가 클수록 넉넉하게 준비하는 편이 유리합니다." : "재고안 이익은 정가 1, 원가율 60%, 폐기비 5%의 단순 기대값입니다."}</p>}
     <button className="spec-outline" onClick={onProduct}>상품 상세 보기</button>

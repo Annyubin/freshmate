@@ -3,8 +3,10 @@
 Rule (teammate code in 초기재고/, imported directly):
 - W = min(shelf life, 7) days; daily sales on open days, recent W-day blocks
 - S = ceil(mean(W-day block sums) + k_W * std(block sums)), never below 0
-- k chosen by safety_k_search.select_k with r = margin / cost (site assumption: margin 40%, cost 60%)
-  on history only (no look-ahead), once for the demo and stored in model/results/team_safety_k.json.
+- uploads: k chosen by safety_k_search.select_k with r = margin / cost (site assumption: margin 40%,
+  cost 60%) on the store's own history; the teammate's k_max default (0) keeps k ≤ 0
+- demo: fixed teammate scenario "혼돈형" (초기재고/initial_stock_혼돈형.py) in model/results/team_safety_k.json
+  (scripts/build_team_safety_k.py), so the demo shows generous and short stock side by side
 
 Freshness is not part of this step: the discount step (SDP) models the demand decline with age.
 """
@@ -64,7 +66,8 @@ def select_k(series_hist: dict, prod: pd.DataFrame) -> dict:
     n = len(next(iter(series_hist.values())))
     result = team_k.select_k(series_hist, prod, min(139, n // 3), team_k.cost_ratio(MARGIN_RATE, COST_RATE))
     return {"global_k": result["global_k"], "by_window": {int(w): k for w, k in result["by_window"].items()},
-            "r": result["r"], "val_days": result["val_days"], "margin_rate": MARGIN_RATE, "cost_rate": COST_RATE}
+            "r": result["r"], "val_days": result["val_days"], "margin_rate": MARGIN_RATE, "cost_rate": COST_RATE,
+            "source": "auto_select"}
 
 
 def stocks(series_hist: dict, prod: pd.DataFrame, k: dict) -> dict:
@@ -81,7 +84,7 @@ def stocks(series_hist: dict, prod: pd.DataFrame, k: dict) -> dict:
                               "safetyK": k_w, "safetyStock": round(k_w * float(row["block_sum_std"]), 3),
                               "expectedDemand": round(float(row["block_sum_mean"]), 3),
                               "historyDays": int(row["history_days"]), "stockStatus": row["status"],
-                              "stockSource": "team_initial_stock"}
+                              "stockSource": "team_initial_stock", "kSource": k.get("source", "auto_select")}
     return plans
 
 

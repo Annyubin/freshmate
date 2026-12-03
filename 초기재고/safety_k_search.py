@@ -97,10 +97,10 @@ def cost_ratio(margin_rate: float, cost_rate: float) -> float:
 
 
 def select_k(series_hist: dict, prod: pd.DataFrame, val_days: int, r: float, k_grid=None,
-             rounding: str = "ceil", min_group_demand: float = 500.0):
+             rounding: str = "ceil", min_group_demand: float = 500.0, k_max: float = 0.0):
     """series_hist: asof 이전 이력만. 뒤쪽 val_days 영업일로 k를 고르고(앞쪽으로 재고 계산),
        비용 = r·품절량 + 폐기량 이 최소인 k 를 전체/기준일수별로 선택. 검증 수요가 min_group_demand 미만인 W 는 전체 k 사용."""
-    k_grid = np.round(np.arange(-1.0, 2.01, 0.1), 2) if k_grid is None else k_grid
+    k_grid = np.round(np.arange(-1.0, k_max + 0.001, 0.1), 2) if k_grid is None else k_grid   # k_max=0: 평균 초과 재고 금지
     n = len(next(iter(series_hist.values())))
     val_days = int(min(val_days, n // 2))
     train = {k: v[: n - val_days] for k, v in series_hist.items()}
