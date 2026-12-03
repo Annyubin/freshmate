@@ -19,6 +19,7 @@ import { DatasetContext, todayLabel, type DatasetMode } from "./datasetMode";
 import type { RecalculateInputs } from "./DiscountsPage";
 import { isShort } from "./stockStatus";
 import { OrderStockChart, DiscountStockChart } from "./StockCharts";
+import OnboardingTour, { tourSteps } from "./OnboardingTour";
 
 type Daily = { day: number; date: string; forecast: number | null; actual: number };
 export type Policy = { elasticity: number; name: string; profit: number; profitOnCost?: number; waste: number; stockout: number; discount: number };
@@ -74,6 +75,7 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
   const [discountSelected, setDiscountSelected] = useState("CARROTS MINI PEELED");
   // Home chart picks: default to the top to-do item until the user clicks one.
   const [homeOrderId, setHomeOrderId] = useState("");
+  const [tourOpen, setTourOpen] = useState(false);
   const [homeDiscountId, setHomeDiscountId] = useState("");
   const [notice, setNotice] = useState("");
   const [messages, setMessages] = useState<Message[]>([{ role: "assistant", content: userMode ? "어서 오시오. 나는 싱싱도사요. 사장님 매장 자료로 분석한 결과만 보고 답하겠소." : "어서 오시오. 나는 싱싱도사요. 화면의 예측과 할인 결과가 궁금하면 물어보시오." }]);
@@ -180,6 +182,16 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
     if (!response.ok) throw new Error(body.error || "할인 계산에 실패했습니다.");
     return body.decision as DynamicDiscount;
   }
+  // Onboarding guide: shown once per browser for each mode (demo / my store), and again from the ? button.
+  const tourKey = `freshmate-tour-seen-${userMode ? "user" : "demo"}`;
+  useEffect(() => {
+    if (page !== "home" || !items.length || tourOpen) return;
+    let seen = true;
+    try { seen = window.localStorage.getItem(tourKey) === "1"; } catch { /* storage unavailable: don't auto-open */ }
+    if (!seen) { const timer = window.setTimeout(() => setTourOpen(true), 600); return () => window.clearTimeout(timer); }
+  }, [page, items.length, tourKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  function closeTour() { setTourOpen(false); try { window.localStorage.setItem(tourKey, "1"); } catch { /* ignore */ } }
+  function startTour() { setChatOpen(false); go("home"); window.setTimeout(() => setTourOpen(true), 400); }
   function go(next: Page) { setPage(next); window.scrollTo({ top: 0, behavior: "smooth" }); }
   async function sendQuestion(text = question) {
     const content = text.trim(); if (!content || answering) return;
@@ -189,7 +201,8 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
     finally { setAnswering(false); }
   }
 
-  return <DatasetContext.Provider value={{ mode, label: userMode ? "내 매장 업로드 자료" : "데모 과거 사례", today }}><div className="spec-app"><header className="spec-top"><div className="spec-top__brand"><button className="spec-brand-logo" onClick={() => go("home")} aria-label="싱싱비책 홈으로"><span className="spec-brand-logo__crop"><img src="/logo.webp" alt="싱싱비책" /></span></button><span className="spec-date">{userMode ? `내 매장 분석 · 오늘 ${todayLabel(today)}` : `데모 · 오늘 ${todayLabel(today)}`}</span>{userMode && <div className="spec-account-bar">{session?.user.email && <span className="spec-account">{session.user.email}</span>}<button onClick={onDemo}>데모</button><button onClick={onSignOut}>로그아웃</button></div>}</div><nav aria-label="주 메뉴">{nav.filter(([key]) => userMode ? key !== "catalog" : key !== "upload").map(([key, title]) => <button key={key} className={page === key ? "active" : ""} onClick={() => go(key)}>{userMode && key === "upload" ? "데이터 올리기" : title}</button>)}{!userMode && <button onClick={onLogin}>내 매장 로그인</button>}</nav></header>
+  return <DatasetContext.Provider value={{ mode, label: userMode ? "내 매장 업로드 자료" : "데모 과거 사례", today }}><div className="spec-app"><header className="spec-top"><div className="spec-top__brand"><button className="spec-brand-logo" onClick={() => go("home")} aria-label="싱싱비책 홈으로"><span className="spec-brand-logo__crop"><img src="/logo.webp" alt="싱싱비책" /></span></button><span className="spec-date">{userMode ? `내 매장 분석 · 오늘 ${todayLabel(today)}` : `데모 · 오늘 ${todayLabel(today)}`}</span>{userMode && <div className="spec-account-bar">{session?.user.email && <span className="spec-account">{session.user.email}</span>}<button onClick={onDemo}>데모</button><button onClick={onSignOut}>로그아웃</button></div>}</div><nav aria-label="주 메뉴">{nav.filter(([key]) => userMode ? key !== "catalog" : key !== "upload").map(([key, title]) => <button key={key} data-tour={`nav-${key}`} className={page === key ? "active" : ""} onClick={() => go(key)}>{userMode && key === "upload" ? "데이터 올리기" : title}</button>)}{!userMode && <button onClick={onLogin}>내 매장 로그인</button>}<button data-tour="help" className="spec-help-btn" onClick={startTour} aria-label="사용 안내 보기" title="사용 안내 보기">?</button></nav></header>
+    {tourOpen && <OnboardingTour steps={tourSteps(userMode)} onClose={closeTour} />}
     <main className="spec-main">
       {!userMode && page !== "upload" && page !== "chat" && <div className="spec-date-picker"><span>예측 기준일</span><button disabled={dateLoading || dateIndex <= 0} onClick={() => void changeDate(availableDates[dateIndex - 1])} aria-label="이전 예측 기준일">← 이전</button><select aria-label="예측 기준일 선택" value={dateIndex >= 0 ? nextDate : ""} disabled={dateLoading || !availableDates.length} onChange={(event) => void changeDate(event.target.value)}>{dateIndex < 0 && <option value="">날짜 불러오는 중</option>}{availableDates.map((date) => <option key={date} value={date}>{date}</option>)}</select><button disabled={dateLoading || dateIndex < 0 || dateIndex >= availableDates.length - 1} onClick={() => void changeDate(availableDates[dateIndex + 1])} aria-label="다음 예측 기준일">다음 →</button><small>{dateLoading ? "해당 날짜의 예측·발주 결과 불러오는 중…" : discountLoading ? "해당 날짜의 할인 결과 불러오는 중…" : `선택한 날 기준 앞으로 ${item?.qByH?.length || 0}일 예측 · 관측 기간 끝에서는 기간이 짧아집니다.`}</small></div>}
       {userMode && !items.length && page !== "upload" && page !== "chat" && <section className="spec-card spec-empty-analysis"><h2>아직 분석한 내 매장 자료가 없어요</h2><p>판매 파일을 올려 분석하면 이 화면이 내 매장 결과로 채워집니다.</p><button className="spec-solid" onClick={() => go("upload")}>데이터 올리기</button></section>}
