@@ -100,7 +100,7 @@ Vite가 출력한 로컬 주소를 여세요. Python API는 함께 실행되며 
 - **친구 전처리부터 재생성:** `model/SCM_Project/claudebuild.py`로 패널·1~7일 특징을 다시 생성 → 원천 M5·Favorita가 있으면 `hoilday1.py`, `hoildayeffect2.py`로 공휴일 날짜·효과 재생성 → `finalmodel.py` → SDP → 대시보드 갱신. 원천 외부 데이터가 없으면 공휴일 재생성은 생략하고 저장된 `reports/` 결과를 사용하며 이 사실을 실행 로그에 표시합니다.
 - 생성된 화면 데이터는 `public/data/forecast-dashboard.json`입니다. 데이터만 새로 동기화하려면 `python scripts/sync_forecast.py`를 실행하세요.
 
-2026-10-29 전달받은 `SCM_Project/README.md`, `claude_eda.py`, `claudebuild.py`, `hoilday1.py`, `hoildayeffect2.py`, `evaluate.py`, `finalmodel.py`를 `model/SCM_Project/`에 포함했습니다. `evaluate.py`는 공휴일 효과·최종 모델에서 가져다 쓰는 평가 모듈이고 `claude_eda.py`는 Favorita 품목을 확인하는 보조 스크립트입니다. README에 언급된 `cm5f` 소스와 원본 trans-prod·M5·Favorita 데이터는 전달되지 않았습니다. 요일 위상·카테고리 대응표와 공휴일 결과는 포함된 `reports/` 캐시를 사용합니다. 현재 `trans_prod_raw.parquet`가 있어 친구 전처리로 특징을 재생성할 수 있지만, 원천 데이터 전체를 처음부터 재현하는 상태는 아닙니다.
+2026-10-29 전달받은 `SCM_Project/README.md`, `claude_eda.py`, `claudebuild.py`, `hoilday1.py`, `hoildayeffect2.py`, `evaluate.py`, `finalmodel.py`를 `model/SCM_Project/`에 포함했습니다. `evaluate.py`는 공휴일 효과·최종 모델에서 가져다 쓰는 평가 모듈이고 `claude_eda.py`(Favorita 품목 확인 보조 스크립트)는 사이트에서 쓰지 않아 2026-12-04 삭제했습니다. 2026-12-04 수요예측은 친구 정리본 `finalmodel.py`(v2-final) 결과로 교체했습니다(예측값 동일, 날짜 표시는 기존 2006~2007 기준 유지). README에 언급된 `cm5f` 소스와 원본 trans-prod·M5·Favorita 데이터는 전달되지 않았습니다. 요일 위상·카테고리 대응표와 공휴일 결과는 포함된 `reports/` 캐시를 사용합니다. 현재 `trans_prod_raw.parquet`가 있어 친구 전처리로 특징을 재생성할 수 있지만, 원천 데이터 전체를 처음부터 재현하는 상태는 아닙니다.
 
 할인 정책은 SDP 동적 최적화 2종만 사용합니다. 무할인은 비교 기준선이며 추천 정책이 아닙니다. SDP가 가상의 일별 수요·재고 시나리오에서 기대 이익이 큰 할인율을 고르고, 몬테카를로 시뮬레이션이 정책 결과를 평가합니다. 시뮬레이션의 `profit`은 정가를 1로 정규화한 회차당 값이며 원화 수익이 아닙니다. 유통기한이 7일을 넘으면 8일째 이후 수요는 h=7 예측을 반복하는 가정입니다.
 

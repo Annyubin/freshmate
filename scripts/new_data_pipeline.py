@@ -260,7 +260,7 @@ def build_user_dashboard(output, panels, holdout_predictions, config):
 
 
 def fit_v2final(lgb, fm, params, train, test, cats, smoke=False):
-    """Train and predict the way finalmodel_v2final.fit_predict does:
+    """Train and predict the way SCM_Project/finalmodel.py (v2-final) fit_predict does:
     predict sales ÷ item scale (recent 28-day mean), weight rows by scale, and pick the
     tree count by early stopping on the last 10% (min 7) of training days."""
     Xtr, Xte = fm.prep_X(train, cats), fm.prep_X(test, cats)
@@ -300,7 +300,7 @@ def main():
     sys.path.insert(0, str(args.source))
     sys.path.insert(0, str(args.source / "SCM_Project"))
     import claudebuild as preprocess
-    import finalmodel_v2final as fm   # teammate's final demand model (v2-final)
+    import finalmodel as fm   # teammate's final demand model (v2-final, 정리본)
     import lightgbm as lgb
 
     if args.smoke:
@@ -385,7 +385,7 @@ def main():
         if "validation_model" in locals():
             del validation_model
         gc.collect()
-    output = {"source": "SCM_Project/claudebuild.py + store-only LightGBM training (finalmodel v2-final)",
+    output = {"source": "SCM_Project/claudebuild.py + store-only LightGBM training (finalmodel.py v2-final)",
               "model": {"family": "LightGBM", "trainingRows": len(user_training),
                         "historyRows": len(cumulative), "trainingScope": "current_user_only",
                         "horizons": 7, "storage": "user-scoped models/<upload-id>/lightgbm_h*.txt",
