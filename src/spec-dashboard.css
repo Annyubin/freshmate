@@ -117,3 +117,5 @@
 .spec-calc-details{margin:6px 0 2px;font-size:11px;color:#5d7064}
 .spec-calc-details summary{cursor:pointer;font-weight:600;color:#2f6b4c}
 .spec-calc-details p{margin:6px 0 0;line-height:1.5}
+
+.spec-gauge.spec-gauge--red span{background:#d9483b}.spec-gauge.spec-gauge--orange span{background:#e9962f}.spec-gauge.spec-gauge--green span{background:#3fcf8e}
