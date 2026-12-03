@@ -82,6 +82,31 @@ def _input_tables(inventory, metadata):
     return stock.merge(meta, on="product_id", validate="many_to_one")
 
 
+def expected_inventory_paths(model, inventory):
+    """Expected stock left after each remaining day, from today's stock, for two policies:
+    never discount, and follow the SDP policy. Last value = expected waste (matches W)."""
+    grid = np.arange(model.I_max + 1)
+    paths = {}
+    for name, use_policy in (("no_discount", False), ("sdp", True)):
+        dist = np.zeros(model.I_max + 1)
+        dist[min(int(inventory), model.I_max)] = 1.0
+        path = [float(inventory)]
+        for t in range(model.L, 0, -1):
+            nxt = np.zeros_like(dist)
+            for stock in np.nonzero(dist > 1e-12)[0]:
+                if stock == 0:
+                    nxt[0] += dist[0]
+                    continue
+                rate = float(model.policy[t, stock]) if use_policy else 0.0
+                pmf = poisson.pmf(grid[:stock], model.demand_mean(t, rate))
+                nxt[stock - grid[:stock]] += dist[stock] * pmf
+                nxt[0] += dist[stock] * max(0.0, 1.0 - pmf.sum())
+            dist = nxt
+            path.append(round(float(grid @ dist), 3))
+        paths[name] = path
+    return paths
+
+
 def run_dynamic_discount_pipeline(historical_sales_df, future_forecast_df,
                                   current_inventory_df, product_metadata_df,
                                   refresh_beta=True, beta_table=None):
@@ -147,6 +172,7 @@ def run_dynamic_discount_pipeline(historical_sales_df, future_forecast_df,
                                    first["sub_commodity"], price=price,
                                    disposal_cost=disposal_cost_rate, I_max=inventory).solve()
         decision = model.decide(life, inventory)
+        paths = expected_inventory_paths(model, inventory)
         demand = sum(model.q_by_day[life - t] * model.freshness(t) for t in range(life, 0, -1))
         risk = float(100 * poisson.sf(inventory - 1, demand))
         rows.append({**common, "recommended_discount_rate": decision.discount_rate,
@@ -157,6 +183,8 @@ def run_dynamic_discount_pipeline(historical_sales_df, future_forecast_df,
                                            for key, value in decision.value_by_discount.items()},
                      "sales_by_discount": decision.sales_by_discount,
                      "waste_by_discount": decision.waste_by_discount,
+                     "inventory_path_no_discount": paths["no_discount"],
+                     "inventory_path_sdp": paths["sdp"],
                      "stockout_risk_percent": round(risk, 1), "status": "ok",
                      "message": (f"정가 기준 남은 기간 예상 수요 {demand:.1f}개, 현재 재고 {inventory}개; "
                                  f"품절 위험 {risk:.1f}%입니다.")})

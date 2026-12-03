@@ -1,5 +1,6 @@
 import type { Item } from "./SpecDashboard";
 import ProductIcon from "./ProductIcon";
+import { stockTone as toneOf } from "./stockStatus";
 import { useDataset } from "./datasetMode";
 
 const number = (value?: number, digits = 0) => value === undefined || !Number.isFinite(value) ? "—" : new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
@@ -10,11 +11,7 @@ export default function OrderPlanner({ item, onProduct }: { item?: Item; onProdu
   if (!plan) return <section className="spec-card spec-side-detail spec-order-detail"><small>선택한 상품</small><h2><ProductIcon name={item?.id} />{item?.id || "—"}</h2><p>{item && item.daily.length < 7 ? "이 날짜 이전의 판매 기록이 7일 미만이라 준비 재고를 계산하지 않았습니다." : item?.shelfLives?.length && (item.qByH?.length || 0) < item.shelfLives[0] ? "남은 예측 기간이 유통기한보다 짧아 준비 재고를 계산하지 않았습니다." : "예상 판매량은 있지만 유통기한을 연결하지 못해 준비 재고를 계산하지 않았습니다."}</p><button className="spec-outline" onClick={onProduct}>상품 상세 보기</button></section>;
   const nextBalance = plan?.baseInventoryPath?.[1];
   const nextPercent = plan && nextBalance !== undefined ? Math.max(0, Math.min(100, 100 * nextBalance / plan.initialStock)) : 0;
-  // Shortage vs. surplus relative to the average sales over the window (safetyStock = k·σ).
-  const stockTone = !plan ? { badge: "gray", label: "—", note: "" }
-    : plan.safetyStock < -0.05 ? { badge: "red", label: "재고 빠듯 · 품절 위험", note: `평균 판매보다 ${number(-plan.safetyStock, 1)}개 적게 준비해 판매가 많은 날엔 모자랄 수 있어요.` }
-    : plan.safetyStock > 0.05 ? { badge: "orange", label: "재고 넉넉 · 폐기 주의", note: `평균 판매보다 ${number(plan.safetyStock, 1)}개 많이 준비해 남으면 할인으로 소진하는 게 좋아요.` }
-    : { badge: "green", label: "재고 적정", note: "평균 판매만큼 준비했어요." };
+  const stockTone = toneOf(plan);
   const reason = item && item.qBase > item.actualMean ? "평소보다 판매 증가 예상" : "판매가 예상보다 많을 때 대비";
   // Team rule (초기재고/): S = W-day sales mean + k·σ. Neighbours: no safety (k=0) and a bit more (k+0.5).
   const team = plan?.windowDays != null && plan.blockMean != null && plan.blockStd != null && plan.safetyK != null;

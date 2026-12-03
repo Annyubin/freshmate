@@ -119,3 +119,16 @@
 .spec-calc-details p{margin:6px 0 0;line-height:1.5}
 
 .spec-gauge.spec-gauge--red span{background:#d9483b}.spec-gauge.spec-gauge--orange span{background:#e9962f}.spec-gauge.spec-gauge--green span{background:#3fcf8e}
+.home-todo__tag.home-todo__tag--red{background:#fce8e5;color:#c23b32}
+.spec-table-row small .spec-badge--red{margin-right:4px}
+.home-charts{margin-top:13px}
+.home-todo__row.is-selected{border-color:#3fcf8e;background:#f0fbef}
+.stock-chart__svg{width:100%;height:auto;display:block}
+.stock-chart__tick{font-size:10px;fill:#687d6e}
+.stock-chart__note{font-size:10px;font-weight:700;fill:#5c6f62}
+.stock-chart__note--red{fill:#c23b32}
+.stock-chart__summary{font-size:12px;line-height:1.6;color:#22352a;margin:8px 0 4px}
+.stock-chart__summary b{color:#0b6948}
+.stock-chart__legend{display:flex;gap:14px;font-size:11px;color:#4e6558;margin-top:4px}
+.stock-chart__legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.stock-chart__legend i.is-gray{background:#8a968f}.stock-chart__legend i.is-green{background:#2f9e6b}

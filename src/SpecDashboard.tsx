@@ -17,10 +17,12 @@ import StorePreferences from "./StorePreferences";
 import { authHeaders, type Session } from "./auth";
 import { DatasetContext, todayLabel, type DatasetMode } from "./datasetMode";
 import type { RecalculateInputs } from "./DiscountsPage";
+import { isShort } from "./stockStatus";
+import { OrderStockChart, DiscountStockChart } from "./StockCharts";
 
 type Daily = { day: number; date: string; forecast: number | null; actual: number };
 export type Policy = { elasticity: number; name: string; profit: number; profitOnCost?: number; waste: number; stockout: number; discount: number };
-export type DynamicDiscount = { price?: number; cost_rate_assumption?: number; q_base: number; q_by_day: number[]; current_inventory: number; remaining_shelf_life: number; final_beta: number | null; beta_source: string; recommended_discount_rate: number | null; recommended_discount_percent: number | null; expected_value: number | null; gain_vs_no_discount: number | null; value_by_discount: Record<string, number>; sales_by_discount?: Record<string, number> | null; waste_by_discount?: Record<string, number> | null; stockout_risk_percent: number | null; status: string; message: string };
+export type DynamicDiscount = { price?: number; cost_rate_assumption?: number; q_base: number; q_by_day: number[]; current_inventory: number; remaining_shelf_life: number; final_beta: number | null; beta_source: string; recommended_discount_rate: number | null; recommended_discount_percent: number | null; expected_value: number | null; gain_vs_no_discount: number | null; value_by_discount: Record<string, number>; sales_by_discount?: Record<string, number> | null; waste_by_discount?: Record<string, number> | null; inventory_path_no_discount?: number[] | null; inventory_path_sdp?: number[] | null; stockout_risk_percent: number | null; status: string; message: string };
 export type Item = { id: string; category?: string; qBase: number; qByH?: number[]; quantiles?: { q50: number[]; q90: number[]; q95: number[] } | null; future?: { date: string; actual: number; holidayWindow: string }[] | null; decisionDate?: string; actualMean: number; sigma: number; wape: number | null; rmse: number; daily: Daily[]; policies: Policy[]; dynamicDiscount?: DynamicDiscount | null; discountEligible?: boolean; shelfLives?: number[]; simulation?: { initialStock: number; shelfLifeDays: number; shelfLifeSource: string; inventorySources: string[]; safetyStock: number; expectedDemand: number; baseInventoryPath: number[] | null; discountInventoryPath: number[] | null; discountedSales?: number | null; costRate: number; windowDays?: number; blockMean?: number; blockStd?: number; safetyK?: number; historyDays?: number; stockSource?: string; kSource?: string } | null };
 type Evaluation = { days: number; wape: number | null; baselineWape: number | null; lightgbmWape: number | null };
 type DashboardData = { source: string; scope: string; items: Item[]; evaluation?: Evaluation | null };
@@ -70,6 +72,9 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
   const [page, setPage] = useState<Page>(userMode ? "upload" : "home");
   const [selected, setSelected] = useState("BANANAS");
   const [discountSelected, setDiscountSelected] = useState("CARROTS MINI PEELED");
+  // Home chart picks: default to the top to-do item until the user clicks one.
+  const [homeOrderId, setHomeOrderId] = useState("");
+  const [homeDiscountId, setHomeDiscountId] = useState("");
   const [notice, setNotice] = useState("");
   const [messages, setMessages] = useState<Message[]>([{ role: "assistant", content: userMode ? "어서 오시오. 나는 싱싱도사요. 사장님 매장 자료로 분석한 결과만 보고 답하겠소." : "어서 오시오. 나는 싱싱도사요. 화면의 예측과 할인 결과가 궁금하면 물어보시오." }]);
   const [question, setQuestion] = useState("");
@@ -159,11 +164,13 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
   const futureHoliday = item?.future?.find((day) => day.holidayWindow);
   const recentSales = item?.daily.filter((row) => !item.decisionDate || row.date <= item.decisionDate).slice(-7) || [];
   const recentForecast = recentSales.flatMap((row) => row.forecast == null ? [] : [row.forecast]);
-  const orderPriority = [...items].filter((entry) => entry.simulation).sort((a, b) => (b.qBase / Math.max(1, b.actualMean)) - (a.qBase / Math.max(1, a.actualMean))).slice(0, 5);
+  const orderPriority = [...items].filter((entry) => entry.simulation).sort((a, b) => Number(isShort(b)) - Number(isShort(a)) || (b.qBase / Math.max(1, b.actualMean)) - (a.qBase / Math.max(1, a.actualMean))).slice(0, 5);
+  const orderChartItem = orderPriority.find((entry) => entry.id === homeOrderId) || items.find((entry) => entry.id === homeOrderId && entry.simulation) || orderPriority[0];
   // Items with a recommended markdown first, then the shortest remaining shelf life.
   const discountPriority = [...items].filter((entry) => entry.dynamicDiscount?.status === "ok").sort((a, b) =>
     Number((b.dynamicDiscount?.recommended_discount_percent ?? 0) > 0) - Number((a.dynamicDiscount?.recommended_discount_percent ?? 0) > 0)
     || (a.dynamicDiscount?.remaining_shelf_life ?? 99) - (b.dynamicDiscount?.remaining_shelf_life ?? 99)).slice(0, 5);
+  const discountChartItem = items.find((entry) => entry.id === homeDiscountId && entry.dynamicDiscount?.status === "ok") || discountPriority[0];
   async function recalculateDiscount(target: Item, inputs: RecalculateInputs): Promise<DynamicDiscount> {
     if (!uploadId) throw new Error("분석한 업로드 정보가 없어요. 데이터를 다시 올려 분석해 주세요.");
     const response = await fetch("/api/upload/discount", { method: "POST", headers: { ...await authHeaders(), "Content-Type": "application/json" },
@@ -190,11 +197,15 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
         <section className="spec-hero"><div><span>{userMode ? "MY STORE · 내 매장 분석" : "FRESH INSIGHTS · HISTORICAL PILOT"}</span><h1>안녕하세요, 사장님!<br /><em>오늘도 똑똑하게 준비해요.</em></h1><p>{userMode ? "올려 주신 판매 자료로 학습한 예측과 발주·할인 결과입니다." : "싱싱도사와 함께 수요예측부터 발주·할인 결과까지 살펴보세요."}</p></div><SingsingCharacter variant="main" className="spec-hero-character" /></section>
         <div className="home-todo">
           <Card className="home-todo__card home-todo__card--order"><Heading title="발주부터 확인할 상품" action={<button className="spec-link" onClick={() => go("orders")}>발주 상세 보기 →</button>} />
-            <ul className="home-todo__list">{orderPriority.map((entry) => { const rise = entry.actualMean > 0 ? 100 * (entry.qBase / entry.actualMean - 1) : null; return <li key={entry.id}><button className="home-todo__row" onClick={() => { setSelected(entry.id); go("orders"); }}><img className="home-todo__img" src={productPhoto(entry.id, entry.category)} alt="" /><span className="home-todo__copy"><strong>{entry.id}</strong><small>내일 예상 판매 {number(entry.qBase, 1)}개 · 평소 {number(entry.actualMean, 1)}개</small></span><span className="home-todo__tag">{rise != null && rise > 0 ? `판매 +${number(rise)}%` : "발주 확인"}</span></button></li>; })}</ul>
-            {!orderPriority.length && <p className="spec-muted">이 날짜에 발주를 확인할 상품이 없습니다.</p>}<p className="spec-fineprint">평소보다 판매가 많이 늘 것으로 예상되는 순서입니다.</p></Card>
+            <ul className="home-todo__list">{orderPriority.map((entry) => <li key={entry.id}><button className={`home-todo__row ${entry.id === orderChartItem?.id ? "is-selected" : ""}`} onClick={() => { setSelected(entry.id); setHomeOrderId(entry.id); }}><img className="home-todo__img" src={productPhoto(entry.id, entry.category)} alt="" /><span className="home-todo__copy"><strong>{entry.id}</strong><small>내일 예상 판매 {number(entry.qBase, 1)}개 · 평소 {number(entry.actualMean, 1)}개</small></span><span className={`home-todo__tag ${isShort(entry) ? "home-todo__tag--red" : ""}`}>권장 발주량 {number(entry.simulation?.initialStock)}개</span></button></li>)}</ul>
+            {!orderPriority.length && <p className="spec-muted">이 날짜에 발주를 확인할 상품이 없습니다.</p>}<p className="spec-fineprint">재고가 빠듯한 상품을 먼저, 그다음 평소보다 판매가 많이 늘 것으로 예상되는 순서입니다. 권장 발주량은 유통기한 기간 판매를 기준으로 준비할 수량이에요. 상품을 누르면 아래 재고 그래프가 바뀌어요.</p></Card>
           <Card className="home-todo__card home-todo__card--discount"><Heading title="할인부터 확인할 상품" action={<button className="spec-link" onClick={() => go("discounts")}>할인 상세 보기 →</button>} />
-            <ul className="home-todo__list">{discountPriority.map((entry) => { const rate = entry.dynamicDiscount?.recommended_discount_percent ?? 0; return <li key={entry.id}><button className="home-todo__row" onClick={() => { setDiscountSelected(entry.id); go("discounts"); }}><img className="home-todo__img" src={productPhoto(entry.id, entry.category)} alt="" /><span className="home-todo__copy"><strong>{entry.id}</strong><small>남은 유통기한 {number(entry.dynamicDiscount?.remaining_shelf_life)}일 · 추천 할인율 {number(rate)}%</small></span><span className={`home-todo__tag ${rate > 0 ? "" : "home-todo__tag--muted"}`}>{rate > 0 ? `${number(rate)}% 할인` : "정가 유지"}</span></button></li>; })}</ul>
-            {!discountPriority.length && <p className="spec-muted">이 날짜에 할인 결과가 있는 상품이 없습니다.</p>}<p className="spec-fineprint">할인을 추천한 상품을 먼저, 그다음 남은 유통기한이 짧은 순서로 보여줍니다.</p></Card>
+            <ul className="home-todo__list">{discountPriority.map((entry) => { const rate = entry.dynamicDiscount?.recommended_discount_percent ?? 0; return <li key={entry.id}><button className={`home-todo__row ${entry.id === discountChartItem?.id ? "is-selected" : ""}`} onClick={() => { setDiscountSelected(entry.id); setHomeDiscountId(entry.id); }}><img className="home-todo__img" src={productPhoto(entry.id, entry.category)} alt="" /><span className="home-todo__copy"><strong>{entry.id}</strong><small>남은 유통기한 {number(entry.dynamicDiscount?.remaining_shelf_life)}일 · 추천 할인율 {number(rate)}%</small></span><span className={`home-todo__tag ${rate > 0 ? "" : "home-todo__tag--muted"}`}>{rate > 0 ? `${number(rate)}% 할인` : "정가 유지"}</span></button></li>; })}</ul>
+            {!discountPriority.length && <p className="spec-muted">이 날짜에 할인 결과가 있는 상품이 없습니다.</p>}<p className="spec-fineprint">할인을 추천한 상품을 먼저, 그다음 남은 유통기한이 짧은 순서로 보여줍니다. 상품을 누르면 아래 재고 그래프가 바뀌어요.</p></Card>
+        </div>
+        <div className="home-todo home-charts">
+          <Card className="home-todo__card"><Heading title={`발주 재고 흐름 · ${orderChartItem?.id || "—"}`} action={<button className="spec-link" onClick={() => { if (orderChartItem) setSelected(orderChartItem.id); go("orders"); }}>발주 상세 보기 →</button>} /><OrderStockChart item={orderChartItem} /></Card>
+          <Card className="home-todo__card"><Heading title={`할인 재고 흐름 · ${discountChartItem?.id || "—"}`} action={<button className="spec-link" onClick={() => { if (discountChartItem) setDiscountSelected(discountChartItem.id); go("discounts"); }}>할인 상세 보기 →</button>} /><DiscountStockChart item={discountChartItem} /></Card>
         </div>
       </>}
       {page === "orders" && (!userMode || items.length > 0) && <OrdersPage key={nextDate} items={items} selected={selected} onSelect={setSelected} onProduct={() => go("product")} />}
