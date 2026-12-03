@@ -1,13 +1,7 @@
 import type { Item } from "./SpecDashboard";
+import { LEAD_DAYS, coverDays, dailySigma, safetyStockOf } from "./stockStatus";
 
 const fmt = (value: number, digits = 1) => new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
-
-// Assumptions for the order chart (not in the data): delivery takes 1 day, safety stock at a 95% service level.
-export const LEAD_DAYS = 1;
-const Z95 = 1.645;
-
-// Cover days per applied shelf life: each order brings enough for this many days of sales.
-export const coverDays = (life: number) => life <= 3 ? 1 : life <= 7 ? 2 : life <= 14 ? 4 : 5;
 
 type Series = { name: string; values: number[]; color: string; dashed?: boolean };
 type Marker = { x: number; y: number; label: string; color: string; above?: boolean };
@@ -36,8 +30,8 @@ export function orderStockPlan(item: Item) {
   const plan = item.simulation;
   if (!plan) return null;
   const demand = (item.qByH?.length ? item.qByH : Array(7).fill(item.qBase)).slice(0, 7);
-  const sigma = Number.isFinite(item.sigma) && item.sigma > 0 ? item.sigma : Math.sqrt(Math.max(item.qBase, 0));
-  const safety = Math.ceil(Z95 * sigma * Math.sqrt(LEAD_DAYS));
+  const sigma = dailySigma(item);
+  const safety = safetyStockOf(item);
   const cover = coverDays(plan.shelfLifeDays);
   const demandOn = (day: number) => demand[Math.min(day, demand.length) - 1] ?? item.qBase;   // day 1 = tomorrow
   const life = Math.max(1, plan.shelfLifeDays);
@@ -80,9 +74,9 @@ export function OrderStockChart({ item }: { item?: Item }) {
   ]);
   const first = orders[0];
   return <div className="stock-chart">
-    <LineChart labels={dayLabels(stock.length)} series={[{ name: "예상 재고", values: stock, color: "#2f9e6b" }]} hLine={{ value: safety, label: `권장 재고 수준 ${safety}개` }} markers={markers} />
-    <p className="stock-chart__summary">{first ? <>재고가 {first.day}일 뒤 권장 재고 수준 가까이 내려가면 발주하고, {cover}일 치 필요수량 <b>{first.qty}개</b>를 한 번에 주문해 배송 {LEAD_DAYS}일 뒤 다시 올라가요.</> : <>앞으로 7일 동안 재고가 권장 재고 수준 위에 머물러 추가 발주가 필요 없어요.</>}</p>
-    <p className="spec-fineprint">오늘 {stock[0]}개가 입고됐다고 보고 예측 판매량만큼 팔리는 흐름입니다(유통기한 {item.simulation?.shelfLifeDays}일 지나면 폐기). 권장 재고 수준 = 안전재고(서비스 수준 95%, 1.645 × 일 판매 표준편차 {fmt(sigma)} × √배송 {LEAD_DAYS}일). 주문량 = 입고일부터 {cover}일 치 예측 판매(유통기한 {item.simulation?.shelfLifeDays}일 → {cover}일 치) + 안전재고 − 입고 시점 예상 재고. 배송기간 {LEAD_DAYS}일은 가정입니다.</p>
+    <LineChart labels={dayLabels(stock.length)} series={[{ name: "예상 재고", values: stock, color: "#2f9e6b" }]} hLine={{ value: safety, label: `안전재고 ${safety}개` }} markers={markers} />
+    <p className="stock-chart__summary">{first ? <>재고가 {first.day}일 뒤 안전재고 가까이 내려가면 발주하고, {cover}일 치 필요수량 <b>{first.qty}개</b>를 한 번에 주문해 배송 {LEAD_DAYS}일 뒤 다시 올라가요.</> : <>앞으로 7일 동안 재고가 안전재고 위에 머물러 추가 발주가 필요 없어요.</>}</p>
+    <p className="spec-fineprint">오늘 {stock[0]}개가 입고됐다고 보고 예측 판매량만큼 팔리는 흐름입니다(유통기한 {item.simulation?.shelfLifeDays}일 지나면 폐기). 안전재고(서비스 수준 95%) = 1.645 × 일 판매 표준편차 {fmt(sigma)} × √배송 {LEAD_DAYS}일. 주문량 = 입고일부터 {cover}일 치 예측 판매(유통기한 {item.simulation?.shelfLifeDays}일 → {cover}일 치) + 안전재고 − 입고 시점 예상 재고. 배송기간 {LEAD_DAYS}일은 가정입니다.</p>
   </div>;
 }
 

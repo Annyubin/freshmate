@@ -132,3 +132,8 @@
 .stock-chart__legend{display:flex;gap:14px;font-size:11px;color:#4e6558;margin-top:4px}
 .stock-chart__legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
 .stock-chart__legend i.is-gray{background:#8a968f}.stock-chart__legend i.is-green{background:#2f9e6b}
+.spec-gauge.spec-gauge--marked{position:relative;overflow:visible}
+.spec-gauge.spec-gauge--marked span{border-radius:999px}
+.spec-gauge.spec-gauge--marked i{position:absolute;top:-5px;bottom:-5px;width:2px;background:#1b2a22;transform:translateX(-1px)}
+.spec-order-need{font-size:12px;line-height:1.6;color:#22352a;margin:8px 0 2px}
+.spec-order-need b{color:#c23b32}
