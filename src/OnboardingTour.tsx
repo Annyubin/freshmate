@@ -68,7 +68,7 @@ export function tourSteps(userMode: boolean): TourStep[] {
     { target: ".home-todo__card--order", title: "발주부터 확인할 상품", body: "재고가 빠듯한 상품이 먼저 나와요. 오른쪽 태그는 권장 발주량이고, 빨간색이면 품절 위험이 있다는 뜻이에요. 상품을 누르면 아래 그래프가 그 상품으로 바뀌어요." },
     { target: ".home-todo__card--discount", title: "할인부터 확인할 상품", body: "할인을 추천한 상품과 유통기한이 얼마 안 남은 상품이 먼저 나와요. 태그는 오늘 추천 할인율이에요." },
     { target: ".home-charts", title: "재고 흐름 그래프", body: "왼쪽은 앞으로 7일 재고와 발주·입고 시점, 오른쪽은 할인 안 할 때와 추천대로 할인할 때 마감일에 남는(버려지는) 양을 비교해요." },
-    { target: '[data-tour="nav-orders"]', title: "발주 상세", body: "상품별 지금 재고, 권장 재고 수준, 품절 위험, 커버 일수 기준 필요 발주량을 자세히 볼 수 있어요." },
+    { target: '[data-tour="nav-orders"]', title: "발주 상세", body: "상품별 현재 재고, 권장 재고 수준, 품절 위험, 커버 일수 기준 필요 발주량을 자세히 볼 수 있어요." },
     { target: '[data-tour="nav-discounts"]', title: "할인 상세", body: "추천 할인율이 높은 순으로 보여주고, 할인율별 이익·판매량·폐기량을 나란히 비교해요." },
     { target: '[data-tour="nav-product"]', title: "상품 상세", body: "한 상품의 판매 기록, 앞으로의 예측, 조심할 날(명절 등)을 확인해요." },
     { target: '[data-tour="nav-accuracy"]', title: "예측 정확도", body: "최근 7일 예측과 실제 판매를 비교해 예측을 얼마나 믿을 수 있는지 보여줘요." },

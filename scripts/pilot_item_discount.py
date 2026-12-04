@@ -9,6 +9,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 from dynamic_discount_pipeline import run_dynamic_discount_pipeline
 from recent_discount import demo_recent_discounts
+from team_initial_stock import day_of
 from final_beta_lookup import beta_table_for
 from pilot_date import build as build_pilot_date
 
@@ -57,7 +58,7 @@ def calculate(date, name, snapshot_path, history_path, raw_path):
                 "message": "이 상품의 과거 할인 거래 기록이 없습니다."}
     # β comes from the precomputed final table, so no transaction history is loaded.
     history = pd.DataFrame()
-    day = (pd.Timestamp(date) - pd.Timestamp("2005-03-23")).days + 1
+    day = day_of(date)   # model DAY 1 = team_initial_stock.DAY_ONE
     future = pd.DataFrame([{"date": day + horizon, "store_id": "ALL_STORES", "product_id": name, "q_base": demand}
                            for horizon, demand in enumerate(item.get("qByH") or [], start=1)])
     stock = pd.DataFrame([{"store_id": "ALL_STORES", "product_id": name,

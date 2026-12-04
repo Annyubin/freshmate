@@ -6,7 +6,7 @@ Not part of the site or the upload pipeline; run once on a PC:
     python scripts/mc_evaluation.py                 # 1,000 runs per item, beta x 0.5/1.0/1.5
     python scripts/mc_evaluation.py --runs 200      # quicker check
 
-Inputs are exactly what the site used for the demo base date (2007-02-21): each item's
+Inputs are exactly what the site used for the demo base date (2018-02-21): each item's
 `dynamicDiscount` in public/data/forecast-dashboard.json carries the 7-day forecast,
 the team initial stock, the v5 shelf life ("just arrived"), the final beta, price 1.0,
 disposal 0.05 and cost rate 0.6. Freshness exponent 2.0 as in model/model_b_sdp.py.

@@ -38,7 +38,7 @@ def test_final_beta_table_matches_teammate_code_and_links_items():
 
 def test_apple_discount_uses_panel_beta_instead_of_legacy_policy():
     result = calculate(
-        "2007-02-21", "APPLES GALA (BULK&BAG)",
+        "2018-02-21", "APPLES GALA (BULK&BAG)",
         ROOT / "public/data/forecast-dashboard.json",
         ROOT / "public/data/pilot-history.json.gz",
         ROOT / "model/SCM_Project/data/cache/trans_prod_raw.parquet",

@@ -21,7 +21,7 @@ def test_demo_stock_is_mean_with_fixed_random_cut():
     cuts = tis.demo_cuts(k)
     assert cuts == tis.demo_cuts(k)                       # same items every run (fixed seed)
     assert all(0.3 <= rate <= 0.6 for rate in cuts.values())
-    plan = tis.demo_plans("2007-02-21", {"BANANAS": 3, "APPLES GALA (BULK&BAG)": 7})
+    plan = tis.demo_plans("2018-02-21", {"BANANAS": 3, "APPLES GALA (BULK&BAG)": 7})
     for item, w in (("BANANAS", 3), ("APPLES GALA (BULK&BAG)", 7)):
         p = plan[item]
         assert p["windowDays"] == w and p["safetyK"] == 0.0

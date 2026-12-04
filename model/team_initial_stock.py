@@ -33,7 +33,7 @@ import initial_stock_기본형_랜덤감소 as team_cut  # noqa: E402  (random s
 MARGIN_RATE, COST_RATE = 40, 60
 K_FILE = HERE / "results/team_safety_k.json"
 PANEL = HERE / "SCM_Project/data/cache/panel.parquet"
-DAY_ONE = pd.Timestamp("2005-03-23")  # model DAY 1
+DAY_ONE = pd.Timestamp("2016-03-23")  # model DAY 1, display calendar of the teammate model (finalmodel.py DISPLAY_SHIFT_DAYS)
 
 
 def day_of(date: str) -> int:

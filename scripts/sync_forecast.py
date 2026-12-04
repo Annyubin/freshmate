@@ -154,7 +154,7 @@ def main():
     first_date = date.fromisoformat(next(values[2] for (name, day), values in daily.items() if day == first_day))
     payload = {
         "source": "SCM_Project forecast_share + results/scm_project",
-        "scope": f"2006-10-12–2007-02-28 historical evaluation; {len(ITEMS)} subcommodities across source paths",
+        "scope": f"2017-10-12–2018-02-28 historical evaluation (display calendar, DAY 1 = 2016-03-23); {len(ITEMS)} subcommodities across source paths",
         "items": [{
             "id": item,
             "category": next((row["category"] for key, row in params.items() if pilot_name(key) == item), ""),

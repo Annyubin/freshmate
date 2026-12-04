@@ -92,8 +92,7 @@ def build(date, snapshot_path, history_path, raw_path, include_discount=True):
             item["simulation"] = {**previous, **plan, "baseInventoryPath": path}
             if name in LIVE_ITEMS:
                 if decision_day is None:
-                    # Model day 1 is 2005-03-23.
-                    decision_day = (pd.Timestamp(date) - pd.Timestamp("2005-03-23")).days + 1
+                    decision_day = tis.day_of(date)   # model DAY 1 = tis.DAY_ONE
                 for horizon, demand in enumerate(curve, start=1):
                     future.append({"date": decision_day + horizon, "store_id": "ALL_STORES", "product_id": name, "q_base": demand})
                 inventory.append({"store_id": "ALL_STORES", "product_id": name, "current_inventory": stock,
