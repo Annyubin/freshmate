@@ -20,6 +20,8 @@ from shelf_life import SHEET, WORKBOOK, load_shelf_life, lookup
 
 DEFAULT_APPROVALS = Path(__file__).resolve().parents[1] / "data/shelf_life_approvals.json"
 SCOPES = {"demo", "upload"}
+# Verified spelling variants of one workbook row (v5 writes BANNANA).
+SPELLING_ALIASES = {"bannana": {"banana", "bananas"}}
 
 
 def approval_path() -> Path:
@@ -152,9 +154,10 @@ def resolve(item: str, scope: str, reference: dict[str, dict] | None = None,
     approvals = approvals if approvals is not None else load_approvals()
     record = approvals[scope].get(normalize(item))
     if not record:
-        # The dunnhumby pilot calls this BANANAS; v5 spells it BANNANA.
-        # Keep uploaded customer names on the approval workflow.
-        if scope == "demo" and normalize(item) == "bananas":
+        # The dunnhumby pilot calls this BANANAS; v5 spells it BANNANA (typo).
+        # Only these exact spelling variants are treated as the same row;
+        # every other uploaded name stays on the approval workflow.
+        if normalize(item) in SPELLING_ALIASES["bannana"]:
             raw, whole = shelf_map.get("bannana", (None, None))
             if whole is not None:
                 return raw, whole, f"{WORKBOOK.name}:verified_spelling_alias:BANNANA"

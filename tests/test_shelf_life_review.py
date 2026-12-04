@@ -43,11 +43,14 @@ class ShelfLifeReviewTests(unittest.TestCase):
         self.assertEqual(resolve("BANANAS", "demo", reference, old, shelf_map)[2],
                          "approved_mapping_needs_review")
 
-    def test_banana_can_use_owner_confirmed_days_without_claiming_catalog_match(self):
+    def test_banana_spelling_alias_and_owner_days_override(self):
         reference = catalog()
         shelf_map = load_shelf_life()
-        self.assertEqual(resolve("BANANAS", "upload", reference,
-                                 {"upload": {}, "demo": {}}, shelf_map)[1], None)
+        for name in ("BANANAS", "BANANA", "bananas"):
+            self.assertEqual(resolve(name, "upload", reference, {"upload": {}, "demo": {}}, shelf_map)[1:],
+                             (3, "category_shelf_life_v5.xlsx:verified_spelling_alias:BANNANA"))
+        self.assertIsNone(resolve("BANANA CHIPS", "upload", reference,
+                                  {"upload": {}, "demo": {}}, shelf_map)[1])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "approvals.json"
             set_owner_days("upload", "BANANAS", 4, path)
@@ -72,7 +75,10 @@ class ShelfLifeReviewTests(unittest.TestCase):
             saved = load_approvals(path)
             self.assertEqual(resolve("BANANAS", "demo", reference, saved, shelf_map),
                              (3.0, 3, "approved_alias:TROPICAL FRUIT - OTHER"))
-            self.assertEqual(resolve("BANANAS", "upload", reference, saved, shelf_map)[1], None)
+            self.assertEqual(resolve("BANANAS", "upload", reference, saved, shelf_map)[2],
+                             "category_shelf_life_v5.xlsx:verified_spelling_alias:BANNANA")
+            approve("demo", "STARFRUIT CUP", candidate["name"], reference, path)
+            self.assertEqual(resolve("STARFRUIT CUP", "upload", reference, load_approvals(path), shelf_map)[1], None)
             changed = copy.deepcopy(reference)
             changed["tropical fruit - other"]["rawDays"] = 4.0
             self.assertEqual(resolve("BANANAS", "demo", changed, saved, shelf_map)[2],
