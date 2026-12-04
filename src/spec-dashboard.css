@@ -154,3 +154,5 @@
 
 .spec-table-row b.spec-order-need-qty{color:#c23b32}.spec-table-row b.spec-order-need-qty--zero{color:#8a968f;font-weight:600}
 .spec-key--weekend{height:9px;background:#e6ece8}
+.spec-date--user{background:#e6f5ec;border-color:#9fd2b5;color:#11603f}.spec-date--demo{background:#fff4e2;border-color:#f0c98f;color:#8a4e10}
+.spec-account-bar .spec-switch-btn{padding:5px 10px;border:1px solid #f0c98f;border-radius:6px;background:#fff8ec;color:#8a4e10}
