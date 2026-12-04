@@ -32,7 +32,7 @@ def discount_archive(path):
 @lru_cache(maxsize=1)
 def raw_history(path):
     raw = pd.read_parquet(path, columns=["DAY", "STORE_ID", "PRODUCT_ID", "QUANTITY", "SALES_VALUE", "RETAIL_DISC", "product.COMMODITY_DESC", "product.SUB_COMMODITY_DESC"])
-    choices = raw.loc[raw["product.SUB_COMMODITY_DESC"].isin(LIVE_ITEMS)]
+    choices = raw   # every demo item (was 5 LIVE_ITEMS until 12-04)
     dominant = (choices.groupby(["product.SUB_COMMODITY_DESC", "product.COMMODITY_DESC"]).size()
                 .reset_index(name="count").sort_values("count", ascending=False)
                 .drop_duplicates("product.SUB_COMMODITY_DESC")
@@ -90,7 +90,7 @@ def build(date, snapshot_path, history_path, raw_path, include_discount=True):
                 remaining = max(0.0, remaining - demand * (1 - (index / life) ** 2))
                 path.append(round(remaining, 2))
             item["simulation"] = {**previous, **plan, "baseInventoryPath": path}
-            if name in LIVE_ITEMS:
+            if True:   # all items get a per-date discount (was LIVE_ITEMS only)
                 if decision_day is None:
                     decision_day = tis.day_of(date)   # model DAY 1 = tis.DAY_ONE
                 for horizon, demand in enumerate(curve, start=1):

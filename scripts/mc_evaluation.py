@@ -204,7 +204,7 @@ def plot(summary, path):
         ax.set_xticks(x, labels)
         ax.set_xlabel("true β = estimated β × multiplier", fontsize=8)
         ax.spines[["top", "right"]].set_visible(False)
-    fig.suptitle("Monte Carlo, 1,000 runs per item, 139 demo items (SDP policy always solved with the estimated β)",
+    fig.suptitle(f"Monte Carlo, 1,000 runs per item, {int(sdp['items'].iloc[0])} demo items (SDP policy always solved with the estimated β)",
                  fontsize=9)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
