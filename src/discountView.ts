@@ -31,7 +31,7 @@ const BETA_SOURCES: Record<string, string> = {
   commodity_fallback: "같은 분류 상품의 과거 할인 기록",
   commodity_prior_fallback: "같은 분류의 사전 검증값(최근 추정이 0 이하라 대체)",
   global_prior_fallback: "기본값(분류 정보 부족)",
-  dunnhumby_sub: "dunnhumby 같은 상품의 할인 기록",
+  dunnhumby_sub: "외국 공개 판매 데이터 속 같은 상품의 할인 기록",
   empirical_bayes: "이 상품과 비슷한 상품의 과거 할인 기록",
   commodity: "같은 분류 상품의 과거 할인 기록",
   unavailable: "할인 기록 부족",

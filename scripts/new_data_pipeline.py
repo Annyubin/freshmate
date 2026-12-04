@@ -335,7 +335,7 @@ def main():
     cats = {"path": sorted(set(cumulative["path"].dropna().astype(str))),
             "commodity": sorted(set(cumulative["commodity"].dropna().astype(str))),
             "hol_key": ["none", *sorted(set(cal["hol_key"]))]}
-    warnings = ["이 예측 모델은 이 계정에 업로드한 매장 이력으로만 학습했습니다. 공통 dunnhumby 자료는 학습에 사용하지 않습니다."]
+    warnings = ["이 예측 모델은 이 계정에 업로드한 매장 이력으로만 학습했습니다. 외국 공개 판매 데이터(데모용)는 학습에 사용하지 않습니다."]
     if cal.empty:
         warnings.append("국내 공휴일 달력을 불러오지 못해 공휴일 특징 없이 예측했습니다.")
     else:
@@ -544,8 +544,8 @@ def main():
         life_by_item = {plan["item"].partition(" / ")[2]: plan["shelfLifeDays"] for plan in output["inventoryPlans"]}
         beta_table = user_beta_table(panels, relations, life_by_item)
         if not any(part["discount_observed"].any() for part in panels):
-            warnings.append("할인 열이 없어 이 매장의 할인 반응을 추정하지 못했습니다. dunnhumby 같은 상품 또는 분류 기본값으로 계산했습니다.")
-        output["discount"] = {"assumption": "할인 반응도(β)는 팀 최종 규칙으로 이 매장의 판매가 있었던 날의 거래와 할인율에서 주차·요일 영향을 빼고 추정합니다. 이 상품의 추정치를 바로 쓸 수 없으면 dunnhumby의 같은 상품 β(없으면 분류 기본값)를 사용합니다. 자동 할인 결과는 초기재고 계획·새 상품 유통기한·마지막 관측 가격을 사용한 시나리오입니다. 실제 현재 재고·남은 유통기한·정가를 입력하면 다시 계산합니다.",
+            warnings.append("할인 열이 없어 이 매장의 할인 반응을 추정하지 못했습니다. 외국 공개 판매 데이터의 같은 상품 또는 분류 기본값으로 계산했습니다.")
+        output["discount"] = {"assumption": "할인 반응도(β)는 팀 최종 규칙으로 이 매장의 판매가 있었던 날의 거래와 할인율에서 주차·요일 영향을 빼고 추정합니다. 이 상품의 추정치를 바로 쓸 수 없으면 외국 공개 판매 데이터의 같은 상품 β(없으면 분류 기본값)를 사용합니다. 자동 할인 결과는 초기재고 계획·새 상품 유통기한·마지막 관측 가격을 사용한 시나리오입니다. 실제 현재 재고·남은 유통기한·정가를 입력하면 다시 계산합니다.",
                               "betaTable": json.loads(beta_table.to_json(orient="records", force_ascii=False)),
                               "betaItems": beta_items,
                               "decisions": []}
