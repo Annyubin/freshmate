@@ -36,6 +36,9 @@ const dateLabel = (date?: string) => date ? date.slice(5).replace("-", ".") : "�
 function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) { return <section className={`spec-card ${className}`}>{children}</section>; }
 function Heading({ title, action }: { title: string; action?: React.ReactNode }) { return <div className="spec-section-heading"><h2>{title}</h2>{action}</div>; }
 
+// Weekday of the date exactly as shown (calendar date, no time zone shift).
+const weekdayOf = (date?: string) => { if (!date) return ""; const [y, m, d] = date.slice(0, 10).split("-").map(Number); return "일월화수목금토"[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; };
+
 function AccuracyChart({ item }: { item?: Item }) {
   const past = item?.daily.filter((row) => !item.decisionDate || row.date <= item.decisionDate).slice(-7) || [];
   const future = item?.qByH || [];
@@ -47,7 +50,7 @@ function AccuracyChart({ item }: { item?: Item }) {
   const y = (value: number) => 185 - value / max * 140;
   const line = (values: number[], offset = 0) => values.map((value, index) => `${x(index + offset)},${y(value)}`).join(" ");
   const band = future.length && q90.length === future.length && q95.length === future.length ? `${line(q95, 7)} ${[...q90].reverse().map((value, index) => `${x(6 + future.length - index)},${y(value)}`).join(" ")}` : "";
-  return <svg viewBox="0 0 680 220" role="img" aria-label="지난 7일 예측과 실제 판매, 앞으로 7일 예측 구간">
+  return <svg viewBox="0 0 680 230" role="img" aria-label="지난 7일 예측과 실제 판매, 앞으로 7일 예측 구간">
     {[45, 115, 185].map((value) => <line key={value} x1="38" x2="640" y1={value} y2={value} stroke="#e5ebe6" />)}
     {band && <polygon points={band} fill="#cde8d9" />}
     <polyline points={past.flatMap((row, index) => row.forecast == null ? [] : [`${x(index)},${y(row.forecast)}`]).join(" ")} fill="none" stroke="#177455" strokeWidth="3" />
@@ -57,12 +60,12 @@ function AccuracyChart({ item }: { item?: Item }) {
     <text x={x(6.5)} y="21" textAnchor="middle" fill="#17251f" fontSize="11">기준일 {dateLabel(item?.decisionDate)}</text>
     {[185, 115, 45].map((tick, index) => <text key={tick} x="33" y={tick + 3} textAnchor="end" fill="#687d6e" fontSize="9">{number(max * index / 2, 0)}</text>)}
     {past.map((row, index) => <g key={`p${row.date}`}>
-      <text x={x(index)} y="205" textAnchor="middle" fill="#687d6e" fontSize="9">{dateLabel(row.date)}</text>
+      <text x={x(index)} y="205" textAnchor="middle" fill="#687d6e" fontSize="9">{dateLabel(row.date)}</text><text x={x(index)} y="217" textAnchor="middle" fill="#8a9a8e" fontSize="8">({weekdayOf(row.date)})</text>
       <circle cx={x(index)} cy={y(row.actual)} r="3" fill="#d46d2e"><title>{`${dateLabel(row.date)} 실제 ${number(row.actual, 1)}개${row.forecast == null ? "" : ` · 예측 ${number(row.forecast, 1)}개`}`}</title></circle>
       <text x={x(index)} y={y(row.actual) - 7} textAnchor="middle" fill="#b5531b" fontSize="9">{number(row.actual, 0)}</text>
     </g>)}
     {future.map((value, index) => <g key={`f${index}`}>
-      <text x={x(index + 7)} y="205" textAnchor="middle" fill="#687d6e" fontSize="9">{dateLabel(item?.future?.[index]?.date) || `${index + 1}일 뒤`}</text>
+      <text x={x(index + 7)} y="205" textAnchor="middle" fill="#687d6e" fontSize="9">{dateLabel(item?.future?.[index]?.date) || `${index + 1}일 뒤`}</text>{item?.future?.[index]?.date && <text x={x(index + 7)} y="217" textAnchor="middle" fill="#8a9a8e" fontSize="8">({weekdayOf(item.future[index].date)})</text>}
       <circle cx={x(index + 7)} cy={y(value)} r="3" fill="#177455"><title>{`${dateLabel(item?.future?.[index]?.date)} 예측 ${number(value, 1)}개${q95[index] != null ? ` · 넉넉히 ${number(q95[index], 1)}개` : ""}`}</title></circle>
       <text x={x(index + 7)} y={y(value) - 7} textAnchor="middle" fill="#0b6948" fontSize="9" fontWeight="700">{number(value, 1)}</text>
     </g>)}
