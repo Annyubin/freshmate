@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DynamicDiscount, Item, Policy } from "./SpecDashboard";
 import ProductIcon from "./ProductIcon";
-import { todayLabel, useDataset } from "./datasetMode";
+import { dateCaption, useDataset } from "./datasetMode";
 import { betaSourceLabel, cleanDiscountMessage, discountRows } from "./discountView";
 
 const fmt = (value?: number | null, digits = 1) => value == null || !Number.isFinite(value) ? "—" : new Intl.NumberFormat("ko-KR", { maximumFractionDigits: digits }).format(value);
@@ -67,7 +67,7 @@ export default function DiscountsPage({ items, selected, onSelect, onProduct, lo
   const rate = result?.status === "ok" ? result.recommended_discount_percent : null;
   const resultMessage = lookup?.key === key ? lookup.message : "과거 할인 기록이 부족하거나 이 날짜의 재고 계획이 없습니다.";
 
-  return <><div className="spec-page-title"><small>오늘 {todayLabel(today)} · {label}</small><h1>할인 상세</h1><p>{mode === "user" ? "상품을 고르면 내 매장 할인 기록으로 0~30% 중 계산한 할인율을 보여줍니다. 기본 결과는 준비 목표 재고와 최근 가격 기준이고, 아래에서 지금 보유 재고·남은 유통기한·정가로 다시 계산할 수 있습니다." : "상품과 날짜를 고르면 과거 할인 기록을 바탕으로 0~30% 중 계산한 할인율을 보여줍니다. 재고는 실제 보유량이 아닌 계산상 준비 재고입니다."}</p></div>
+  return <><div className="spec-page-title"><small>{dateCaption(mode, today)} · {label}</small><h1>할인 상세</h1><p>{mode === "user" ? "상품을 고르면 내 매장 할인 기록으로 0~30% 중 계산한 할인율을 보여줍니다. 기본 결과는 준비 목표 재고와 최근 가격 기준이고, 아래에서 지금 보유 재고·남은 유통기한·정가로 다시 계산할 수 있습니다." : "상품과 날짜를 고르면 과거 할인 기록을 바탕으로 0~30% 중 계산한 할인율을 보여줍니다. 재고는 실제 보유량이 아닌 계산상 준비 재고입니다."}</p></div>
     <div className="spec-selected-sticky">선택한 상품 <strong>{item?.id || "—"}</strong></div>
     <div className="discount-toolbar"><input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(40); }} placeholder="상품명 검색" aria-label="할인 상품 검색" /><button className="active" onClick={() => setLimit(40)}>전체 {available.length}</button></div>
     <div className="spec-detail-layout"><div><section className="spec-card spec-table-card"><div className="spec-table-head discount-columns"><span>상품</span><span>내일 예상 판매</span><span>추천 할인율</span></div>{visible.slice(0, limit).map((entry) => <button key={entry.id} className={`spec-table-row discount-columns ${entry.id === item?.id ? "selected" : ""}`} onClick={() => onSelect(entry.id)}><span><strong><ProductIcon name={entry.id} />{entry.id}</strong></span><span>{fmt(entry.qBase)}개</span><span><b>{entry.dynamicDiscount?.status === "ok" ? `${fmt(entry.dynamicDiscount.recommended_discount_percent, 0)}%` : entry.dynamicDiscount ? "계산 근거 부족" : "상품 선택 후 계산"}</b></span></button>)}{visible.length === 0 && <div className="spec-empty-state">{loading ? "이 날짜의 할인 결과 불러오는 중…" : "검색 결과가 없습니다."}</div>}</section>{visible.length > limit && <button className="catalog-more" onClick={() => setLimit((value) => value + 40)}>상품 더 보기 ({visible.length - limit}개 남음)</button>}</div>
