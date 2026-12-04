@@ -6,3 +6,4 @@ scikit-learn>=1.4,<2
 pyarrow
 openpyxl
 statsmodels==0.15.0
+holidays>=0.60

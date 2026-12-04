@@ -207,6 +207,7 @@ def feature_rows(panels, preprocess, calendar, active_window):
 
 
 def build_user_dashboard(output, panels, holdout_predictions, config):
+    from kr_holidays import label_for as holiday_label
     """Shape an upload analysis like the demo dashboard (public/data/forecast-dashboard.json).
 
     One item per uploaded product (an account has one store). Past rows are the
@@ -266,7 +267,7 @@ def build_user_dashboard(output, panels, holdout_predictions, config):
                       "qBase": curve[0], "qByH": curve, "quantiles": quantiles,
                       "quantileMethod": "validation_error_normal" if quantiles else None,
                       "future": [{"date": pd.Timestamp(row["targetDate"]).date().isoformat(), "actual": 0,
-                                  "holidayWindow": ""} for row in curve_rows],
+                                  "holidayWindow": holiday_label(row["targetDate"])} for row in curve_rows],
                       "decisionDate": dates[-1], "actualMean": round(sum(recent) / len(recent), 3) if recent else 0,
                       "sigma": round(sigma, 3), "wape": round(wape, 2) if wape is not None else None,
                       "rmse": round(rmse, 3), "daily": daily, "policies": [],
@@ -281,6 +282,9 @@ def fit_v2final(lgb, fm, params, train, test, cats, smoke=False):
     """Train and predict the way SCM_Project/finalmodel.py (v2-final) fit_predict does:
     predict sales ÷ item scale (recent 28-day mean), weight rows by scale, and pick the
     tree count by early stopping on the last 10% (min 7) of training days."""
+    if "hol_key" in test and "hol_key" in train:   # v2 rule ③: holiday keys never seen in training → ordinary day
+        test = test.copy()
+        test.loc[~test["hol_key"].isin(set(train["hol_key"])), "hol_key"] = "none"
     Xtr, Xte = fm.prep_X(train, cats), fm.prep_X(test, cats)
     positive = train["rmean_28"][train["rmean_28"] > 0]
     floor = float(positive.quantile(fm.SCALE_FLOOR_Q)) if len(positive) else 1.0
@@ -323,11 +327,21 @@ def main():
 
     if args.smoke:
         fm.LGBM_PARAMS["n_estimators"] = 8
-    cal = pd.DataFrame(columns=["date", "hol_key"])
+    # Korean public-holiday calendar (model/kr_holidays.py): "<holiday>_<offset>" keys like the demo's US calendar.
+    from kr_holidays import korean_calendar
+    first_day = min(pd.Timestamp(part["date"].min()) for part in panels)
+    last_day = max(pd.Timestamp(part["date"].max()) for part in panels)
+    cal = korean_calendar(first_day - pd.Timedelta(days=7), last_day + pd.Timedelta(days=14))
     cats = {"path": sorted(set(cumulative["path"].dropna().astype(str))),
             "commodity": sorted(set(cumulative["commodity"].dropna().astype(str))),
-            "hol_key": ["none"]}
-    warnings = ["이 예측 모델은 이 계정에 업로드한 매장 이력으로만 학습했습니다. 공통 dunnhumby 자료는 학습에 사용하지 않습니다. 국내 공휴일 정보는 아직 연결되지 않았습니다."]
+            "hol_key": ["none", *sorted(set(cal["hol_key"]))]}
+    warnings = ["이 예측 모델은 이 계정에 업로드한 매장 이력으로만 학습했습니다. 공통 dunnhumby 자료는 학습에 사용하지 않습니다."]
+    if cal.empty:
+        warnings.append("국내 공휴일 달력을 불러오지 못해 공휴일 특징 없이 예측했습니다.")
+    else:
+        warnings.append("국내 공휴일(설날·추석·크리스마스·어린이날·신정 앞뒤 며칠, 그 밖의 공휴일 당일)을 예측에 반영했습니다. "
+                        "판매 이력에 같은 공휴일이 없으면 그날은 평소처럼 예측하고, 있어도 한두 번뿐이면 효과가 약하게 반영될 수 있어요. "
+                        "공휴일 표시는 상품 상세·예측 정확도의 '조심할 날'에서 확인하세요.")
     if any(part["traffic"].isna().all() for part in panels):
         warnings.append("방문량 컬럼이 없어 방문량 특징은 결측으로 처리됩니다.")
     future, holdout, user_training, _ = feature_rows(panels, preprocess, cal, fm.ev.ACTIVE_WINDOW)
