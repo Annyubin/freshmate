@@ -5,8 +5,10 @@ Rule (teammate code in 초기재고/, imported directly):
 - S = ceil(mean(W-day block sums) + k_W * std(block sums)), never below 0
 - uploads: k chosen by safety_k_search.select_k with r = margin / cost (site assumption: margin 40%,
   cost 60%) on the store's own history; the teammate's k_max default (0) keeps k ≤ 0
-- demo: fixed teammate scenario "혼돈형" (초기재고/initial_stock_혼돈형.py) in model/results/team_safety_k.json
-  (scripts/build_team_safety_k.py), so the demo shows generous and short stock side by side
+- demo: teammate scenario "기본형 + 랜덤 감소" (초기재고/initial_stock_기본형_랜덤감소.py): k = 0, then a random
+  share of items gets its stock cut by a random 30–60% (fixed seed) to show short stock; settings in
+  model/results/team_safety_k.json (scripts/build_team_safety_k.py). The same items are cut on every date.
+- this demo stock is treated as the current stock (today's arrival) by the screens and the SDP
 
 Freshness is not part of this step: the discount step (SDP) models the demand decline with age.
 """
@@ -26,6 +28,7 @@ TEAM_DIR = HERE.parent / "초기재고"  # teammate folder, used as is (not copi
 sys.path.insert(0, str(TEAM_DIR))
 import initial_stock as team  # noqa: E402  (teammate module)
 import safety_k_search as team_k  # noqa: E402
+import initial_stock_기본형_랜덤감소 as team_cut  # noqa: E402  (random stock cut for the demo)
 
 MARGIN_RATE, COST_RATE = 40, 60
 K_FILE = HERE / "results/team_safety_k.json"
@@ -70,10 +73,12 @@ def select_k(series_hist: dict, prod: pd.DataFrame) -> dict:
             "source": "auto_select"}
 
 
-def stocks(series_hist: dict, prod: pd.DataFrame, k: dict) -> dict:
-    """{item: plan} with the teammate S and the parts shown on screen."""
+def stocks(series_hist: dict, prod: pd.DataFrame, k: dict, cut_map: dict | None = None) -> dict:
+    """{item: plan} with the teammate S and the parts shown on screen. cut_map {item: cut rate} applies
+    the teammate random stock cut (initialStock = ceil(raw × (1 − cut)))."""
     cfg = _config(k["global_k"], k["by_window"])
-    table = team.compute_initial_stock(series_hist, prod, cfg).merge(prod, on="_key")
+    table = team.compute_initial_stock(series_hist, prod, cfg)
+    table = team_cut.apply_halving(table, cut_map or {}, cfg).merge(prod, on="_key")
     plans = {}
     for row in table.to_dict("records"):
         w = int(row["window_days"])
@@ -84,7 +89,9 @@ def stocks(series_hist: dict, prod: pd.DataFrame, k: dict) -> dict:
                               "safetyK": k_w, "safetyStock": round(k_w * float(row["block_sum_std"]), 3),
                               "expectedDemand": round(float(row["block_sum_mean"]), 3),
                               "historyDays": int(row["history_days"]), "stockStatus": row["status"],
-                              "stockSource": "team_initial_stock", "kSource": k.get("source", "auto_select")}
+                              "stockSource": "team_initial_stock", "kSource": k.get("source", "auto_select"),
+                              "stockBeforeCut": int(row["initial_stock_before_cut"]),
+                              "cutRate": float(row["cut_rate"]) if pd.notna(row["cut_rate"]) else None}
     return plans
 
 
@@ -116,4 +123,22 @@ def demo_plans(date: str, lives: dict) -> dict:
     hist = {name: series[name][:cut] for name in names}
     if not hist:
         return {}
-    return stocks(hist, product_table({name: lives[name] for name in names}), demo_k())
+    k = demo_k()
+    return stocks(hist, product_table({name: lives[name] for name in names}), k, demo_cuts(k))
+
+
+@lru_cache(maxsize=1)
+def _demo_cut_map(frac: float, cut_min: float, cut_max: float, seed: int) -> tuple:
+    """Pick the cut items once on the full demo history, so every date cuts the same items."""
+    _open_days, series = demo_series()
+    cfg = team_cut.Config(halve_frac=frac, halve_cut_min=cut_min, halve_cut_max=cut_max, halve_seed=seed)
+    cut_map, _seed = team_cut.pick_halved_keys(series, cfg)
+    return tuple(sorted(cut_map.items()))
+
+
+def demo_cuts(k: dict) -> dict:
+    halve = k.get("halve") or {}
+    if not halve.get("frac"):
+        return {}
+    return dict(_demo_cut_map(float(halve["frac"]), float(halve["cut_min"]), float(halve["cut_max"]),
+                              int(halve["seed"])))

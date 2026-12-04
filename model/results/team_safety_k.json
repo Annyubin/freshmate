@@ -1,11 +1,12 @@
 {
  "global_k": 0.0,
- "by_window": {
-  "3": 3.0,
-  "4": -0.2,
-  "5": 3.0,
-  "7": 0.0
+ "by_window": {},
+ "halve": {
+  "frac": 0.5,
+  "cut_min": 0.3,
+  "cut_max": 0.6,
+  "seed": 20261204
  },
- "source": "scenario_혼돈형",
- "scenario_file": "initial_stock_혼돈형.py"
+ "source": "scenario_기본형_랜덤감소",
+ "scenario_file": "initial_stock_기본형_랜덤감소.py"
 }

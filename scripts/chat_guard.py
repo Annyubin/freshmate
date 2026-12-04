@@ -101,7 +101,7 @@ def pilot_context(item, question=""):
     plan = item.get("simulation") or {}
     if focus in ("overview", "inventory") and plan:
         result["inventoryPlan"] = {"initialStock": plan.get("initialStock"),
-                                   "meaning": "팀 초기재고 규칙(과거 W일 판매 평균 + k×표준편차, W=유통기한 최대 7일)으로 계산한 계획이며 실제 보유 재고가 아님"}
+                                   "meaning": "팀 초기재고 규칙(과거 W일 판매 평균, W=유통기한 최대 7일)으로 계산한 입고량이며, 데모는 부족 상황을 보여주려고 상품 절반을 무작위로 골라 30~60% 줄였음. 데모에서는 오늘 입고된 지금 재고로 가정함"}
         if focus == "inventory":
             result["inventoryPlan"].update(expectedDemand=rounded(plan.get("expectedDemand")),
                                             safetyStock=rounded(plan.get("safetyStock")),

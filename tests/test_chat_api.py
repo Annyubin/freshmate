@@ -45,7 +45,7 @@ def test_analysis_and_introduction_use_grounded_model_stream():
     for question, expected in [
         ("도사님 소개 좀 해주세요", "싱싱비책"),
         ("이 상품의 예측 오차는?", '"wapePercent":17.5'),
-        ("초기재고는 어떻게 계산해?", '"initialStock":253'),
+        ("초기재고는 어떻게 계산해?", '"initialStock":134'),
         ("할인 정책별 이익을 설명해 줘", '"id":"CARROTS MINI PEELED"'),
         ("이름이 뭔가용", "당신의 이름은 싱싱도사"),
         ("결과에 대한 분석 부탁드립ㄴ디ㅏ", '"focus":"overview"'),

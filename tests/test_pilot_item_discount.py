@@ -15,11 +15,11 @@ from final_beta_lookup import beta_table_for
 def test_snapshot_has_discount_decision_for_every_planned_item():
     snapshot = json.loads((ROOT / "public/data/forecast-dashboard.json").read_text(encoding="utf-8"))
     planned = [item for item in snapshot["items"] if item.get("simulation")]
-    # Team initial stock (초기재고/): 2 items had no recent sales → no plan.
-    assert len(planned) == 158
+    # Team initial stock (초기재고/, k = 0): 1 item had no recent sales → no plan.
+    assert len(planned) == 159
     ready = [item for item in planned if item.get("dynamicDiscount", {}).get("status") == "ok"]
     # Planned items missing from the final category table (category_shelf_life_v5) have no β.
-    assert len(ready) == 139
+    assert len(ready) == 140
     assert all(len(item["dynamicDiscount"]["value_by_discount"]) == 6 for item in ready)
 
 

@@ -13,17 +13,22 @@ def test_site_imports_teammate_folder_directly():
     assert Path(tis.team.__file__).resolve() == (ROOT / "초기재고/initial_stock.py").resolve()
 
 
-def test_demo_stock_follows_block_mean_plus_k_sigma():
+def test_demo_stock_is_mean_with_fixed_random_cut():
     k = tis.demo_k()
-    # Demo uses the teammate's fixed 혼돈형 scenario (initial_stock_혼돈형.py defaults).
-    assert k["source"] == "scenario_혼돈형" and k["by_window"] == {3: 3.0, 4: -0.2, 5: 3.0, 7: 0.0}
+    # Demo uses the teammate's 기본형 + 랜덤 감소 file: k = 0, half of the items cut by 30–60% (fixed seed).
+    assert k["source"] == "scenario_기본형_랜덤감소" and k["global_k"] == 0.0 and not k["by_window"]
+    assert k["halve"]["frac"] == 0.5 and (k["halve"]["cut_min"], k["halve"]["cut_max"]) == (0.3, 0.6)
+    cuts = tis.demo_cuts(k)
+    assert cuts == tis.demo_cuts(k)                       # same items every run (fixed seed)
+    assert all(0.3 <= rate <= 0.6 for rate in cuts.values())
     plan = tis.demo_plans("2007-02-21", {"BANANAS": 3, "APPLES GALA (BULK&BAG)": 7})
     for item, w in (("BANANAS", 3), ("APPLES GALA (BULK&BAG)", 7)):
         p = plan[item]
-        assert p["windowDays"] == w
-        assert p["safetyK"] == k["by_window"][w]
-        assert p["initialStock"] == math.ceil(max(p["blockMean"] + p["safetyK"] * p["blockStd"], 0) - 1e-9) \
-            or abs(p["initialStock"] - (p["blockMean"] + p["safetyK"] * p["blockStd"])) < 1.01
+        assert p["windowDays"] == w and p["safetyK"] == 0.0
+        assert p["stockBeforeCut"] == math.ceil(p["blockMean"] - 1e-9)
+        expected = p["stockBeforeCut"] if p["cutRate"] is None else math.ceil(p["blockMean"] * (1 - p["cutRate"]) - 1e-9)
+        assert p["initialStock"] == expected
+    assert plan["APPLES GALA (BULK&BAG)"]["cutRate"] == cuts["APPLES GALA (BULK&BAG)"]
 
 
 def test_dashboard_uses_team_stock():
