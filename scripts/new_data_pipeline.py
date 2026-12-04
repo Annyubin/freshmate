@@ -80,6 +80,21 @@ def daily_panel(path, config, history_path=None):
             raise ValueError("할인율은 0~1 범위여야 합니다. 할인값의 뜻을 확인해 주세요.")
     for field in ("path", "commodity"):
         raw[field] = raw[field].astype(str).str.strip() if field in raw else ""
+    # Current stock uploaded by the store: per item, the value on its latest dated row that has one.
+    latest_stock = {}
+    if "stock" in raw:
+        raw["stock"] = pd.to_numeric(raw["stock"], errors="coerce")
+        if (raw["stock"] < 0).any():
+            raise ValueError("재고 값에 음수가 있어요. 재고는 0 이상 개수로 넣어 주세요.")
+        if "remaining_shelf_life" in raw:
+            raw["remaining_shelf_life"] = pd.to_numeric(raw["remaining_shelf_life"], errors="coerce")
+        known = raw.dropna(subset=["stock"]).sort_values("date")
+        for (store_id, item_id), rows in known.groupby(["store", "item"]):
+            last = rows.iloc[-1]
+            life = last.get("remaining_shelf_life") if "remaining_shelf_life" in rows else None
+            latest_stock[(store_id, item_id)] = {
+                "stock": int(round(float(last["stock"]))), "date": pd.Timestamp(last["date"]).date().isoformat(),
+                "remainingShelfLife": int(life) if life is not None and pd.notna(life) and life >= 1 else None}
     grouped = raw.groupby(["store", "item", "date"], as_index=False).agg(
         quantity=("quantity", "sum"), price=("price", "mean"),
         discount=("discount", "mean"), traffic=("traffic", "mean"),
@@ -123,7 +138,9 @@ def daily_panel(path, config, history_path=None):
         part["traffic"] = part["traffic"].fillna(np.nan)
         part["store"], part["item"] = store, item
         part["date"] = days
-        panels.append(part.reset_index(drop=True))
+        part = part.reset_index(drop=True)
+        part.attrs["uploaded_stock"] = latest_stock.get((store, item))
+        panels.append(part)
     return panels, len(selected), len(ranked), cumulative
 
 
@@ -234,7 +251,8 @@ def build_user_dashboard(output, panels, holdout_predictions, config):
                           "shelfLifeSource": plan.get("shelfLifeSource", ""), "inventorySources": [plan.get("stockSource", "")],
                           "safetyStock": plan["safetyStock"], "expectedDemand": plan["expectedDemand"],
                           "baseInventoryPath": path, "discountInventoryPath": None, "costRate": 0.6,
-                          **{key: plan[key] for key in ("windowDays", "blockMean", "blockStd", "safetyK", "historyDays")
+                          **{key: plan[key] for key in ("windowDays", "blockMean", "blockStd", "safetyK", "historyDays",
+                                                         "stockSource", "planStock", "stockDate", "remainingShelfLife")
                              if key in plan}}
         decision = decisions.get((store, item))
         # Upper planning range from this item's own 14-day validation error (normal
@@ -466,6 +484,12 @@ def main():
                 k_choice = {"global_k": 0.0, "by_window": {}}
                 warnings.append("판매 이력이 짧아 안전재고 계수 k를 고르지 못해 k=0(평균 판매량만)으로 초기재고를 계산했어요.")
             store_plans = tis.stocks({name: store_series[name] for name in prod["_key"]}, prod, k_choice) if len(prod) else {}
+            uploaded_stock = {f"{part['store'].iloc[0]} / {part['item'].iloc[0]}": part.attrs.get("uploaded_stock")
+                              for part in panels if part.attrs.get("uploaded_stock")}
+            if uploaded_stock:
+                warnings.append(f"업로드한 재고 열에서 {len(uploaded_stock)}개 상품의 현재 재고를 읽었어요(상품별 마지막 날짜 값).")
+            elif "stock" in config["mapping"]:
+                warnings.append("재고 열을 연결했지만 값이 비어 있어, 팀 규칙으로 계산한 준비 목표를 현재 재고로 썼어요.")
             for item_row in enriched.to_dict(orient="records"):
                 if pd.isna(item_row["shelf_life_days"]):
                     warnings.append(f"{item_row['item']}: 유통기한(일) 매핑이 없어 할인 실험을 생략했어요. 수요예측은 유지됩니다.")
@@ -475,8 +499,15 @@ def main():
                 if not plan or plan["initialStock"] <= 0:
                     warnings.append(f"{item_row['item']}: 최근 판매가 없어 초기재고를 계산하지 못했어요.")
                     continue
+                uploaded = uploaded_stock.get(item_row["item"])
+                if uploaded is not None:
+                    # The store's own current stock wins; the team rule stays as the suggested target.
+                    plan = {**plan, "planStock": plan["initialStock"], "initialStock": uploaded["stock"],
+                            "stockSource": "uploaded_stock", "stockDate": uploaded["date"]}
+                    if uploaded["remainingShelfLife"]:
+                        plan["remainingShelfLife"] = min(uploaded["remainingShelfLife"], lifetime)
                 item_row["initial_stock"] = plan["initialStock"]
-                item_row["initial_stock_source"] = "team_initial_stock"
+                item_row["initial_stock_source"] = plan.get("stockSource", "team_initial_stock")
                 output["inventoryPlans"].append({"item": item_row["item"], **plan, "shelfLifeDays": lifetime,
                                                  "shelfLifeSource": item_row["shelf_life_source"]})
         from discount_beta_pipeline import normalize_category
@@ -521,7 +552,7 @@ def main():
                                    for row in predictions if row["store"] == store and row["item"] == item])
             inventory = pd.DataFrame([{"store_id": store, "product_id": item,
                                        "current_inventory": plan["initialStock"],
-                                       "remaining_shelf_life": plan["shelfLifeDays"],
+                                       "remaining_shelf_life": plan.get("remainingShelfLife") or plan["shelfLifeDays"],
                                        "price": float(prices.iloc[-1]),
                                        "disposal_cost_rate": config.get("disposalCostRate", 0.05),
                                        "recent_discount_rate": next((row.get("recentDiscountRate", 0.0) for row in predictions
@@ -532,7 +563,8 @@ def main():
             decision = run_dynamic_discount_pipeline(pd.DataFrame(), future, inventory, metadata,
                                                      refresh_beta=False, beta_table=beta_table)
             record = json.loads(decision.to_json(orient="records", force_ascii=False, date_format="iso"))[0]
-            record["input_source"] = "initial_stock_plan_and_latest_observed_price"
+            record["input_source"] = ("uploaded_stock_and_latest_observed_price" if plan.get("stockSource") == "uploaded_stock"
+                                      else "initial_stock_plan_and_latest_observed_price")
             output["discount"]["decisions"].append(record)
     output["dashboard"] = build_user_dashboard(output, panels, holdout_predictions, config)
     # Keep source identifiers for joins and discount requests; expose English labels separately.

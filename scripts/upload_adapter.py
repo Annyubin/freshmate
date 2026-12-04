@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-FIELDS = ("date", "item", "store", "quantity", "price", "discount", "traffic", "path", "commodity")
+FIELDS = ("date", "item", "store", "quantity", "price", "discount", "traffic", "path", "commodity", "stock", "remaining_shelf_life")
 ALIASES = {
     "date": ("date", "dt", "day", "날짜", "일자", "판매일", "거래일", "timestamp"),
     "item": ("item", "item_id", "product", "product_id", "sku", "상품", "품목", "상품코드"),
@@ -16,6 +16,9 @@ ALIASES = {
     "traffic": ("traffic", "visitors", "n_households", "방문객", "방문수"),
     "path": ("path", "category_path", "분류경로"),
     "commodity": ("commodity", "category", "department", "카테고리", "분류"),
+    # Current stock (opening stock of that day, incl. today's arrival); the last date's value is used.
+    "stock": ("stock", "inventory", "on_hand", "onhand", "stock_qty", "current_stock", "재고", "현재재고", "재고량", "재고수량"),
+    "remaining_shelf_life": ("remaining_shelf_life", "remaining_life", "days_left", "남은유통기한", "잔여유통기한"),
 }
 
 
