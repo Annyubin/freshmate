@@ -114,7 +114,7 @@ def daily_panel(path, config, history_path=None):
     if grouped["store"].nunique() != 1:
         raise ValueError("다른 매장 데이터가 섞이지 않도록 한 계정에서는 한 매장 ID만 분석할 수 있습니다.")
     cumulative = grouped.sort_values(["store", "item", "date"]).reset_index(drop=True)
-    ranked = grouped.groupby(["store", "item"])["quantity"].sum().sort_values(ascending=False).head(5)
+    ranked = grouped.groupby(["store", "item"])["quantity"].sum().sort_values(ascending=False).head(int(os.environ.get("FRESHMATE_MAX_ITEMS", "15")))
     selected = set(ranked.index.tolist())
     grouped = grouped[grouped.apply(lambda row: (row["store"], row["item"]) in selected, axis=1)]
     panels = []
