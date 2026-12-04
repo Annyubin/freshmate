@@ -1,6 +1,7 @@
 """Build a consistent pilot forecast, stock plan and discount view for one origin."""
 import json
 import gzip
+import zlib
 import math
 from functools import lru_cache
 from pathlib import Path
@@ -24,9 +25,32 @@ def history(path):
 
 
 @lru_cache(maxsize=1)
+class _DateArchive(dict):
+    """date -> zlib-compressed JSON; .get() returns the parsed list (keeps server memory small)."""
+    def get(self, date, default=None):
+        blob = dict.get(self, date)
+        return default if blob is None else json.loads(zlib.decompress(blob))
+
+
 def discount_archive(path):
+    """Per-date discount archive. New format: one "date<TAB>json" line per date (read line by line);
+    the old single-JSON format is still accepted."""
     with gzip.open(path, "rt", encoding="utf-8") as stream:
-        return json.load(stream)
+        first = stream.read(1)
+        if first == "{":
+            return json.loads(first + stream.read())
+        archive = _DateArchive()
+        for line in (first + stream.readline(), *stream):
+            if "\t" in line:
+                date, payload = line.rstrip("\n").split("\t", 1)
+                dict.__setitem__(archive, date, zlib.compress(payload.encode("utf-8")))
+        return archive
+
+
+def write_discount_archive(path, decisions):
+    with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as stream:
+        for date in sorted(decisions):
+            stream.write(f"{date}\t{json.dumps(decisions[date], separators=(',', ':'), ensure_ascii=False)}\n".encode("utf-8"))
 
 
 @lru_cache(maxsize=1)
