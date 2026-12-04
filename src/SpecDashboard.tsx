@@ -16,7 +16,6 @@ import { readChatStream } from "./chatStream";
 import StorePreferences from "./StorePreferences";
 import { authHeaders, type Session } from "./auth";
 import { DatasetContext, dateCaption, holidayLabel, type DatasetMode } from "./datasetMode";
-import type { RecalculateInputs } from "./DiscountsPage";
 import { isShort, orderStatus } from "./stockStatus";
 import { OrderStockChart, DiscountStockChart } from "./StockCharts";
 import OnboardingTour, { tourSteps } from "./OnboardingTour";
@@ -74,7 +73,6 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
   onLogin?: () => void; mode?: DatasetMode; session?: Session; onSignOut?: () => void; onDemo?: () => void;
 }) {
   const userMode = mode === "user";
-  const [uploadId, setUploadId] = useState<string | null>(null);
   const [data, setData] = useState<DashboardData | null>(null);
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [dateLoading, setDateLoading] = useState(false);
@@ -101,7 +99,6 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
       const status = await response.json();
       if (!response.ok) throw new Error(status.error || "내 분석 결과를 불러오지 못했어요.");
       const value: DashboardData = status.result?.dashboard || { source: "my_store_upload", scope: "user", items: [] };
-      setUploadId(status.result?.dashboard ? status.uploadId : null);
       if (status.result && !status.result.dashboard) setNotice("예전 방식으로 분석한 결과예요. 데이터 올리기에서 다시 분석하면 대시보드가 채워집니다.");
       baseSnapshot.current = value;
       setData(value);
@@ -192,15 +189,7 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
     Number((b.dynamicDiscount?.recommended_discount_percent ?? 0) > 0) - Number((a.dynamicDiscount?.recommended_discount_percent ?? 0) > 0)
     || (a.dynamicDiscount?.remaining_shelf_life ?? 99) - (b.dynamicDiscount?.remaining_shelf_life ?? 99)).slice(0, 5);
   const discountChartItem = items.find((entry) => entry.id === homeDiscountId && entry.dynamicDiscount?.status === "ok") || discountPriority[0];
-  async function recalculateDiscount(target: Item, inputs: RecalculateInputs): Promise<DynamicDiscount> {
-    if (!uploadId) throw new Error("분석한 업로드 정보가 없어요. 데이터를 다시 올려 분석해 주세요.");
-    const response = await fetch("/api/upload/discount", { method: "POST", headers: { ...await authHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ uploadId, store: (target as Item & { store?: string }).store || "all", item: target.id,
-        currentInventory: inputs.stock, remainingShelfLifeDays: inputs.life, price: inputs.price }) });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error || "할인 계산에 실패했습니다.");
-    return body.decision as DynamicDiscount;
-  }
+
   // Onboarding guide: shown once per browser for each mode (demo / my store), and again from the ? button.
   const tourKey = `freshmate-tour-seen-${userMode ? "user" : "demo"}`;
   useEffect(() => {
@@ -243,7 +232,7 @@ export default function SpecDashboard({ onLogin, mode = "demo", session, onSignO
       </>}
       {page === "orders" && (!userMode || items.length > 0) && <OrdersPage key={nextDate} items={items} selected={selected} onSelect={setSelected} onProduct={() => go("product")} />}
       {page === "catalog" && (!userMode || items.length > 0) && <ProductCatalog own={userMode ? ownCatalog : undefined} analysisNames={items.map((entry) => entry.id)} onOpenAnalysis={(name) => { setSelected(name); go("product"); }} />}
-      {page === "discounts" && (!userMode || items.length > 0) && <DiscountsPage key={nextDate} items={items} selected={discountSelected} onSelect={setDiscountSelected} loading={discountLoading} onProduct={(id) => { setSelected(id); go("product"); }} onRecalculate={userMode ? recalculateDiscount : undefined} />}
+      {page === "discounts" && (!userMode || items.length > 0) && <DiscountsPage key={nextDate} items={items} selected={discountSelected} onSelect={setDiscountSelected} loading={discountLoading} onProduct={(id) => { setSelected(id); go("product"); }} />}
       {page === "product" && (!userMode || items.length > 0) && <ProductDetail items={items} selected={selected} onSelect={setSelected} />}
       {page === "accuracy" && (!userMode || items.length > 0) && <><div className="spec-page-title"><small>{dateCaption(mode, shownDate)} · {userMode ? "내 매장 업로드 자료" : "데모 과거 사례"}</small><h1>예측 정확도</h1></div><h2 className="spec-subheading">최근 7일 정확도</h2><div className="spec-accuracy-metrics"><Card><small>최근 7일 예측량</small><strong>{recentForecast.length ? `${number(recentForecast.reduce((sum, value) => sum + value, 0), 1)}개` : "기록 없음"}</strong><p>선택 상품 · 기준일 포함 직전 7일 예측 합계</p></Card><Card><small>최근 7일 판매량</small><strong>{recentSales.length ? `${number(recentSales.reduce((sum, row) => sum + row.actual, 0))}개` : "기록 없음"}</strong><p>선택 상품 · 기준일 포함 직전 7일 실제 판매 합계</p></Card><Card><small>최근 7일 예측 오차율</small><strong>{recentWape == null ? "계산 불가" : `${number(recentWape, 1)}%`}</strong><p>선택 상품 · |예측−실제| 합 ÷ 실제 합. 작을수록 정확해요</p></Card></div><Card className="spec-accuracy-chart"><h2>예측과 실제 판매 · 선택 기간</h2><p><ProductIcon name={item?.id} /><select value={item?.id || ""} onChange={(event) => setSelected(event.target.value)}>{items.map((entry) => <option key={entry.id} value={entry.id}>{entry.id}</option>)}</select></p><AccuracyChart item={item} /><div className="spec-accuracy-bottom"><span>지난 7일</span><span>앞으로 {item?.qByH?.length || 0}일</span></div><div className="spec-chart-legend" aria-label="그래프 범례"><span><i className="spec-key spec-key--green" />예측 판매량</span><span><i className="spec-key spec-key--orange" />실제 판매량</span><span><i className="spec-key spec-key--pale" />높은 수요까지 고려한 준비 범위</span><span><i className="spec-key spec-key--today" />기준일</span></div></Card><Card className="spec-caution"><h3>조심할 날</h3><p>{futureHoliday ? `${dateLabel(futureHoliday.date)} ${holidayLabel(futureHoliday.holidayWindow)} 주의 표시가 있습니다.` : "앞으로 7일 안에는 공휴일 주의 표시가 없어요."}</p></Card></>}
       {page === "upload" && userMode && <><div className="spec-page-title"><h1>데이터 올리기</h1><p>판매 파일을 올려 분석하면 홈·발주·할인·상품 화면이 내 매장 결과로 채워집니다.</p></div><StorePreferences /><UploadAnalysis compact={items.length > 0} onOpenDashboard={() => go("home")} onComplete={() => { void refreshDashboard().then((value) => { setSelected(value.items.find((entry) => entry.simulation)?.id || value.items[0]?.id || ""); setDiscountSelected(value.items.find((entry) => entry.dynamicDiscount?.status === "ok")?.id || value.items[0]?.id || ""); }).catch((error: Error) => setNotice(error.message)); }} /></>}
