@@ -24,7 +24,6 @@ def history(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-@lru_cache(maxsize=1)
 class _DateArchive(dict):
     """date -> zlib-compressed JSON; .get() returns the parsed list (keeps server memory small)."""
     def get(self, date, default=None):
@@ -32,6 +31,7 @@ class _DateArchive(dict):
         return default if blob is None else json.loads(zlib.decompress(blob))
 
 
+@lru_cache(maxsize=1)
 def discount_archive(path):
     """Per-date discount archive. New format: one "date<TAB>json" line per date (read line by line);
     the old single-JSON format is still accepted."""
